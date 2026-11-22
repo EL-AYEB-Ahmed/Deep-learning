@@ -8,3 +8,18 @@ wheels/
 
 # Virtual environments
 .venv
+
+# logs and wandb
+logs/*
+wandb/*
+
+# Slurm
+logslurms/
+job.sbatch
+
+configs/
+
+# pytorch best model and experiments
+best_model.pt
+# the config.yaml you use for your experiments
+config.yaml

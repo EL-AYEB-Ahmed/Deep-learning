@@ -116,7 +116,8 @@ def load_checkpoint(path, model, optimizer, scheduler, scaler, device):
     scheduler.load_state_dict(ckpt["scheduler"])
     if scaler is not None and ckpt["scaler"] is not None:
         scaler.load_state_dict(ckpt["scaler"])
-    torch.set_rng_state(ckpt["torch_rng"])
+    # map_location=device a pu envoyer cet état sur le GPU ; set_rng_state exige un tenseur CPU
+    torch.set_rng_state(ckpt["torch_rng"].cpu())
     return ckpt["epoch"] + 1, ckpt["best_score"]
 
 

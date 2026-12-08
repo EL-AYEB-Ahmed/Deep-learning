@@ -20,8 +20,7 @@ Copy the sample config and edit it:
 cp config-sample.yaml config.yaml
 ```
 
-Train locally:
-
+Train locally
 ```bash
 uv run python -m projet_dl.main config.yaml train
 ```

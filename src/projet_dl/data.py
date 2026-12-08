@@ -1,71 +1,148 @@
 # coding: utf-8
+"""
+Chargement des données à partir de l'index figé construit par build_index.py.
+
+- train : data/train_index.csv (path,label), chemins relatifs à <root>/train
+- val   : splits/val_split.csv (25 images/classe, seed 42), identique pour toutes les expériences
+- les images font au plus 240 px (240x180 ou 180x240) : on travaille en 224 px.
+"""
 
 # Standard imports
+import csv
 import logging
-import random
+import os
 
 # External imports
+import numpy as np
 import torch
-import torch.nn as nn
 import torch.utils.data
-import torchvision
+from PIL import Image
 from torchvision import transforms
 
-import matplotlib.pyplot as plt
+# Normalisation attendue par les poids ImageNet
+IMAGENET_MEAN = (0.485, 0.456, 0.406)
+IMAGENET_STD = (0.229, 0.224, 0.225)
 
 
-def show_image(X):
-    num_c = X.shape[0]
-    plt.figure()
-    plt.imshow(X[0] if num_c == 1 else X.permute(1, 2, 0))
-    plt.show()
+def read_index(csv_path, max_per_class=None):
+    """
+    Lit un fichier path,label.
+    Les chemins sont stockés dans un tableau NumPy de bytes, pas dans une liste Python :
+    avec plusieurs workers, une liste de 6M chaînes est recopiée petit à petit dans chaque
+    worker (compteurs de références Python) et peut coûter plusieurs Go de RAM.
+    max_per_class : garde seulement les k premières images de chaque classe (tests rapides).
+    """
+    paths, labels, kept = [], [], {}
+    with open(csv_path, newline="") as f:
+        for row in csv.DictReader(f):
+            label = int(row["label"])
+            if max_per_class is not None:
+                if kept.get(label, 0) >= max_per_class:
+                    continue
+                kept[label] = kept.get(label, 0) + 1
+            paths.append(row["path"].encode("utf-8"))
+            labels.append(label)
+    return np.array(paths), np.array(labels, dtype=np.int64)
 
 
-def get_dataloaders(data_config, use_cuda):
-    valid_ratio = data_config["valid_ratio"]
-    batch_size = data_config["batch_size"]
+def read_num_classes(classes_csv):
+    with open(classes_csv, newline="") as f:
+        return sum(1 for _ in csv.DictReader(f))
+
+
+class IndexDataset(torch.utils.data.Dataset):
+    def __init__(self, image_dir, paths, labels, transform):
+        self.image_dir = image_dir
+        self.paths = paths
+        self.labels = labels
+        self.transform = transform
+
+    def __len__(self):
+        return len(self.labels)
+
+    def __getitem__(self, idx):
+        path = os.path.join(self.image_dir, self.paths[idx].decode("utf-8"))
+        # convert("RGB") : gère les PNG avec transparence / palette et les éventuels JPEG en niveaux de gris
+        with Image.open(path) as img:
+            img = img.convert("RGB")
+        return self.transform(img), int(self.labels[idx])
+
+
+def build_transforms(img_size):
+    train_tf = transforms.Compose(
+        [
+            # scale min 0.35 (au lieu de 0.08 par défaut) : les images sont déjà petites (240 px),
+            # un crop trop petit ne garderait presque rien de l'animal.
+            transforms.RandomResizedCrop(img_size, scale=(0.35, 1.0)),
+            transforms.RandomHorizontalFlip(),
+            transforms.ToTensor(),
+            transforms.Normalize(IMAGENET_MEAN, IMAGENET_STD),
+        ]
+    )
+    # Validation / test : déterministe. Petit côté -> img_size, puis crop central carré.
+    eval_tf = transforms.Compose(
+        [
+            transforms.Resize(img_size),
+            transforms.CenterCrop(img_size),
+            transforms.ToTensor(),
+            transforms.Normalize(IMAGENET_MEAN, IMAGENET_STD),
+        ]
+    )
+    return train_tf, eval_tf
+
+
+def get_dataloaders(data_config, use_cuda, seed=42):
+    """
+    Clés attendues dans data_config :
+      root               dossier du dataset (contient train/), ex. /scratch/datasets/2026-iNaturalist
+      train_index        data/train_index.csv
+      val_split          splits/val_split.csv
+      classes            splits/classes.csv
+      img_size           224
+      batch_size, num_workers
+      samples_per_epoch  nb d'images tirées au hasard (sans remise) à chaque epoch, ex. 1000000
+    Clés optionnelles (tests rapides) : train_max_per_class, val_max_per_class
+    """
+    image_dir = os.path.join(data_config["root"], "train")
+    if not os.path.isdir(image_dir):
+        raise FileNotFoundError(f"Dossier d'images introuvable : {image_dir}")
+
+    train_tf, eval_tf = build_transforms(data_config["img_size"])
+
+    logging.info("  - Lecture de l'index")
+    train_paths, train_labels = read_index(
+        data_config["train_index"], data_config.get("train_max_per_class")
+    )
+    val_paths, val_labels = read_index(
+        data_config["val_split"], data_config.get("val_max_per_class")
+    )
+    num_classes = read_num_classes(data_config["classes"])
+    logging.info(f"  - {len(train_labels)} images train, {len(val_labels)} images val, {num_classes} classes")
+
+    train_dataset = IndexDataset(image_dir, train_paths, train_labels, train_tf)
+    valid_dataset = IndexDataset(image_dir, val_paths, val_labels, eval_tf)
+
+    # Baseline « uniforme » : à chaque epoch, samples_per_epoch images tirées au hasard parmi
+    # toutes les images (le déséquilibre naturel entre classes est conservé).
+    # Un nouveau tirage est fait à chaque epoch -> on finit par voir tout le dataset.
+    samples_per_epoch = min(data_config["samples_per_epoch"], len(train_dataset))
+    generator = torch.Generator().manual_seed(seed)
+    train_sampler = torch.utils.data.RandomSampler(
+        train_dataset, replacement=False, num_samples=samples_per_epoch, generator=generator
+    )
+
     num_workers = data_config["num_workers"]
-
-    logging.info("  - Dataset creation")
-
-    input_transform = transforms.Compose(
-        [transforms.Grayscale(), transforms.Resize((128, 128)), transforms.ToTensor()]
+    loader_kwargs = dict(
+        batch_size=data_config["batch_size"],
+        num_workers=num_workers,
+        pin_memory=use_cuda,
+        persistent_workers=num_workers > 0,
+        prefetch_factor=4 if num_workers > 0 else None,
     )
-
-    base_dataset = torchvision.datasets.ImageFolder(
-        root=data_config["trainpath"],
-        transform=input_transform,
-    )
-
-    logging.info(f"  - I loaded {len(base_dataset)} samples")
-
-    indices = list(range(len(base_dataset)))
-    random.shuffle(indices)
-    num_valid = int(valid_ratio * len(base_dataset))
-    train_indices = indices[num_valid:]
-    valid_indices = indices[:num_valid]
-
-    train_dataset = torch.utils.data.Subset(base_dataset, train_indices)
-    valid_dataset = torch.utils.data.Subset(base_dataset, valid_indices)
-
-    # Build the dataloaders
     train_loader = torch.utils.data.DataLoader(
-        train_dataset,
-        batch_size=batch_size,
-        shuffle=True,
-        num_workers=num_workers,
-        pin_memory=use_cuda,
+        train_dataset, sampler=train_sampler, drop_last=True, **loader_kwargs
     )
+    valid_loader = torch.utils.data.DataLoader(valid_dataset, shuffle=False, **loader_kwargs)
 
-    valid_loader = torch.utils.data.DataLoader(
-        valid_dataset,
-        batch_size=batch_size,
-        shuffle=False,
-        num_workers=num_workers,
-        pin_memory=use_cuda,
-    )
-
-    num_classes = len(base_dataset.classes)
-    input_size = tuple(base_dataset[0][0].shape)
-
+    input_size = (3, data_config["img_size"], data_config["img_size"])
     return train_loader, valid_loader, input_size, num_classes

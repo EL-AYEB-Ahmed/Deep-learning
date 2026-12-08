@@ -1,0 +1,44 @@
+# Expérience 1 — BASELINE
+# ConvNeXt-Tiny ImageNet-1k, sampling uniforme (1M images tirées au hasard par epoch), cross-entropy.
+# Lancer : python -m projet_dl.main configs/baseline.yaml train
+#
+# Chemins ABSOLUS : le job copie le code dans $TMPDIR (effacé à la fin), donc un chemin relatif
+# écrirait les checkpoints dans un dossier qui disparaît.
+
+seed: 42
+nepochs: 30           # 30 x 1M = 30M images vues (~5 passages sur le dataset) ; à ajuster après le smoke test
+max_hours: 46.5       # garde-fou de temps (job sbatch --time=47:00:00)
+amp: bf16             # 3090 ; passage automatique en fp16 si le GPU ne supporte pas bf16
+
+data:
+  root: /scratch/datasets/2026-iNaturalist   # contient train/ ; copie locale des nœuds sh
+  train_index: /usr/users/sdim/sdim_14/projet_dl/data/train_index.csv
+  val_split: /usr/users/sdim/sdim_14/projet_dl/splits/val_split.csv
+  classes: /usr/users/sdim/sdim_14/projet_dl/splits/classes.csv
+  img_size: 224
+  batch_size: 128
+  num_workers: 8
+  samples_per_epoch: 1000000
+
+model:
+  class: TimmModel
+  name: convnext_tiny.fb_in1k   # tag complet obligatoire (poids ImageNet-1k uniquement)
+  pretrained: true
+  drop_path_rate: 0.1
+
+loss:
+  name: CrossEntropyLoss
+  label_smoothing: 0.0   # baseline : pas de label smoothing (une variable à la fois)
+
+optim:
+  algo: AdamW
+  lr_backbone: 1.0e-4
+  lr_head: 1.0e-3
+  weight_decay: 0.05
+  warmup_epochs: 1
+  min_lr_ratio: 0.01
+
+logging:
+  logdir: /usr/users/sdim/sdim_14/projet_dl/runs
+  run_name: baseline_convnext_t
+  log_every: 100

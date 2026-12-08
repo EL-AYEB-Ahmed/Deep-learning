@@ -1,0 +1,46 @@
+# SMOKE TEST — vérifier que toute la chaîne tourne (pas un résultat !)
+# ~2000 images d'entraînement par epoch, 2 images de validation par classe, 2 epochs, < 15 min.
+# À lancer sur n'importe quel nœud libre qui a /scratch (sh00–sh16, tx00–tx03).
+# Ce qu'on vérifie : données lues, poids téléchargés, GPU utilisé, macro-F1 calculée,
+# checkpoints écrits, débit (img/s) et part d'attente des données.
+# Relancer une 2e fois -> doit afficher « REPRISE » et s'arrêter tout de suite (test de reprise).
+
+seed: 42
+nepochs: 2
+max_hours: 0.4
+amp: bf16
+
+data:
+  root: /scratch/datasets/2026-iNaturalist
+  train_index: /usr/users/sdim/sdim_14/projet_dl/data/train_index.csv
+  val_split: /usr/users/sdim/sdim_14/projet_dl/splits/val_split.csv
+  classes: /usr/users/sdim/sdim_14/projet_dl/splits/classes.csv
+  img_size: 224
+  batch_size: 64
+  num_workers: 8
+  samples_per_epoch: 2000
+  train_max_per_class: 5    # ~11k images candidates, 2000 tirées par epoch
+  val_max_per_class: 2      # 4370 images de validation (toutes les classes présentes)
+
+model:
+  class: TimmModel
+  name: convnext_tiny.fb_in1k
+  pretrained: true
+  drop_path_rate: 0.1
+
+loss:
+  name: CrossEntropyLoss
+  label_smoothing: 0.0
+
+optim:
+  algo: AdamW
+  lr_backbone: 1.0e-4
+  lr_head: 1.0e-3
+  weight_decay: 0.05
+  warmup_epochs: 1
+  min_lr_ratio: 0.01
+
+logging:
+  logdir: /usr/users/sdim/sdim_14/projet_dl/runs
+  run_name: smoke
+  log_every: 5

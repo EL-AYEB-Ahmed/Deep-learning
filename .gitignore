@@ -17,10 +17,14 @@ wandb/*
 logslurms/
 job.sbatch
 
-configs/
+# configs/ est versionné (une config par expérience) ; seules les copies temporaires
+# créées par submit-slurm.py sont ignorées
+configs/*-config.yml
 
-# pytorch best model and experiments
+# pytorch best model and experiments (checkpoints, metrics : jamais committés)
+runs/
 best_model.pt
+*.pt
 # the config.yaml you use for your experiments
 config.yaml
 

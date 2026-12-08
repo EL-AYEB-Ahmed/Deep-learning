@@ -1,16 +1,25 @@
 # coding: utf-8
+"""
+Point d'entrée.
+    python -m projet_dl.main config.yaml train
+    python -m projet_dl.main config.yaml test     (pas encore écrit)
+
+Le chemin des données d'entraînement est dans la config (data.root).
+Le dossier du run est FIXE (logging.logdir / logging.run_name) : relancer la même config
+reprend automatiquement depuis last.pt s'il existe.
+"""
 
 # Standard imports
+import csv
 import logging
-import sys
 import os
 import pathlib
+import sys
+import time
 
 # External imports
 import yaml
-import wandb
 import torch
-import torchinfo.torchinfo as torchinfo
 
 # Local imports
 from . import data
@@ -18,123 +27,175 @@ from . import models
 from . import optim
 from . import utils
 
+METRICS_FIELDS = [
+    "epoch", "train_loss", "train_img_s", "val_loss", "val_accuracy", "val_macro_f1",
+    "lr_head", "epoch_minutes", "best",
+]
+
+
+def setup_run_dir(config):
+    run_dir = pathlib.Path(config["logging"]["logdir"]) / config["logging"]["run_name"]
+    run_dir.mkdir(parents=True, exist_ok=True)
+
+    config_path = run_dir / "config.yaml"
+    if config_path.exists():
+        # Reprise : on vérifie qu'on reprend bien la même expérience
+        old = yaml.safe_load(open(config_path))
+        if old != config:
+            logging.warning("ATTENTION : la config diffère de celle du run existant "
+                            f"({config_path}). On garde l'ancienne copie ; vérifier que c'est voulu.")
+    else:
+        with open(config_path, "w") as f:
+            yaml.dump(config, f)
+    return run_dir
+
+
+def resolve_amp(amp, device):
+    """bf16 n'est pas disponible sur les anciens GPU (1080 Ti, 2080 Ti) : on passe alors en fp16."""
+    if device.type != "cuda":
+        return None
+    if amp == "bf16" and not torch.cuda.is_bf16_supported(including_emulation=False):
+        logging.warning("bf16 non supporté par ce GPU : passage en fp16")
+        amp = "fp16"
+    return utils.get_amp_dtype(amp)
+
+
+def append_metrics(path, row):
+    new_file = not path.exists()
+    with open(path, "a", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=METRICS_FIELDS)
+        if new_file:
+            writer.writeheader()
+        writer.writerow(row)
+
+
+def save_f1_per_class(path, f1_per_class, classes_csv):
+    with open(classes_csv, newline="") as f:
+        names = [row["name"] for row in csv.DictReader(f)]
+    with open(path, "w", newline="") as f:
+        writer = csv.writer(f)
+        writer.writerow(["label", "name", "f1"])
+        for label, (name, f1) in enumerate(zip(names, f1_per_class)):
+            writer.writerow([label, name, f"{f1:.4f}"])
+
 
 def train(config):
+    t_start = time.time()
+    max_seconds = config.get("max_hours", 1e9) * 3600
+    utils.set_seed(config.get("seed", 42))
+
     use_cuda = torch.cuda.is_available()
     device = torch.device("cuda") if use_cuda else torch.device("cpu")
-
-    if "wandb" in config["logging"]:
-        wandb_config = config["logging"]["wandb"]
-        wandb.init(project=wandb_config["project"], entity=wandb_config["entity"])
-        wandb_log = wandb.log
-        wandb_log(config)
-        logging.info(f"Will be recording in wandb run name : {wandb.run.name}")
+    if use_cuda:
+        logging.info(f"GPU : {torch.cuda.get_device_name(0)}")
     else:
-        wandb_log = None
+        logging.warning("Pas de GPU détecté : entraînement sur CPU (très lent)")
+    amp_dtype = resolve_amp(config.get("amp", "bf16"), device)
+    logging.info(f"Précision : {amp_dtype}")
 
-    # Build the dataloaders
-    logging.info("= Building the dataloaders")
+    run_dir = setup_run_dir(config)
+    logging.info(f"Dossier du run : {run_dir}")
+
+    # Données
+    logging.info("= Données")
     data_config = config["data"]
-
     train_loader, valid_loader, input_size, num_classes = data.get_dataloaders(
-        data_config, use_cuda
+        data_config, use_cuda, seed=config.get("seed", 42)
     )
 
-    # Build the model
-    logging.info("= Model")
-    model_config = config["model"]
-    model = models.build_model(model_config, input_size, num_classes)
-    model.to(device)
+    # Modèle
+    logging.info("= Modèle")
+    model = models.build_model(config["model"], input_size, num_classes).to(device)
+    n_params = sum(p.numel() for p in model.parameters())
+    logging.info(f"  {config['model'].get('name', config['model']['class'])} : {n_params / 1e6:.1f} M paramètres")
 
-    # Build the loss
-    logging.info("= Loss")
-    loss = optim.get_loss(config["loss"])
+    # Loss, optimiseur, scheduler
+    f_loss = optim.get_loss(config["loss"])
+    optimizer = optim.get_optimizer(config["optim"], model)
+    scheduler = optim.get_scheduler(config["optim"], optimizer, len(train_loader), config["nepochs"])
+    scaler = torch.amp.GradScaler("cuda") if amp_dtype == torch.float16 else None
 
-    # Build the optimizer
-    logging.info("= Optimizer")
-    optim_config = config["optim"]
-    optimizer = optim.get_optimizer(optim_config, model.parameters())
-
-    # Build the callbacks
-    logging_config = config["logging"]
-    # Let us use as base logname the class name of the modek
-    logname = model_config["class"]
-    logdir = utils.generate_unique_logpath(logging_config["logdir"], logname)
-    if not os.path.isdir(logdir):
-        os.makedirs(logdir)
-    logging.info(f"Will be logging into {logdir}")
-
-    # Copy the config file into the logdir
-    logdir = pathlib.Path(logdir)
-    with open(logdir / "config.yaml", "w") as file:
-        yaml.dump(config, file)
-
-    # Make a summary script of the experiment
-    input_size = next(iter(train_loader))[0].shape
-    summary_text = (
-        f"Logdir : {logdir}\n"
-        + "## Command \n"
-        + " ".join(sys.argv)
-        + "\n\n"
-        + f" Config : {config} \n\n"
-        + (f" Wandb run name : {wandb.run.name}\n\n" if wandb_log is not None else "")
-        + "## Summary of the model architecture\n"
-        + f"{torchinfo.summary(model, input_size=input_size)}\n\n"
-        + "## Loss\n\n"
-        + f"{loss}\n\n"
-        + "## Datasets : \n"
-        + f"Train : {train_loader.dataset.dataset}\n"
-        + f"Validation : {valid_loader.dataset.dataset}"
-    )
-    with open(logdir / "summary.txt", "w") as f:
-        f.write(summary_text)
-    logging.info(summary_text)
-    if wandb_log is not None:
-        wandb.log({"summary": summary_text})
-
-    # Define the early stopping callback
-    model_checkpoint = utils.ModelCheckpoint(
-        model, str(logdir / "best_model.pt"), min_is_best=True
-    )
-
-    for e in range(config["nepochs"]):
-        # Train 1 epoch
-        train_loss = utils.train(model, train_loader, loss, optimizer, device)
-
-        # Test
-        test_loss = utils.test(model, valid_loader, loss, device)
-
-        updated = model_checkpoint.update(test_loss)
-        logging.info(
-            "[%d/%d] Test loss : %.3f %s"
-            % (
-                e,
-                config["nepochs"],
-                test_loss,
-                "[>> BETTER <<]" if updated else "",
-            )
+    # Reprise automatique
+    last_path = run_dir / "last.pt"
+    best_checkpoint = utils.ModelCheckpoint(model, str(run_dir / "best_model.pt"), min_is_best=False)
+    start_epoch = 0
+    if last_path.exists():
+        start_epoch, best_checkpoint.best_score = utils.load_checkpoint(
+            last_path, model, optimizer, scheduler, scaler, device
         )
+        logging.info(f"= REPRISE depuis {last_path} : epoch {start_epoch}, meilleure macro-F1 {best_checkpoint.best_score:.4f}")
 
-        # Update the dashboard
-        metrics = {"train_CE": train_loss, "test_CE": test_loss}
+    wandb_log = None
+    if "wandb" in config["logging"]:
+        import wandb
+        wandb.init(project=config["logging"]["wandb"]["project"], entity=config["logging"]["wandb"]["entity"],
+                   config=config, name=config["logging"]["run_name"], resume="allow")
+        wandb_log = wandb.log
+
+    logging.info(f"= Entraînement : epochs {start_epoch} -> {config['nepochs'] - 1}, "
+                 f"{len(train_loader)} itérations/epoch")
+    last_epoch_seconds = None
+    for epoch in range(start_epoch, config["nepochs"]):
+        # Garde-fou de temps : ne pas commencer une epoch qui ne finira pas avant la fin du job
+        elapsed = time.time() - t_start
+        if last_epoch_seconds is not None and elapsed + 1.2 * last_epoch_seconds > max_seconds:
+            logging.info(f"= ARRÊT PROPRE : plus assez de temps pour l'epoch {epoch} "
+                         f"({elapsed / 3600:.1f} h écoulées, max_hours={config['max_hours']}). "
+                         "Relancer le même job pour reprendre depuis last.pt.")
+            return
+
+        t_epoch = time.time()
+        logging.info(f"--- Epoch {epoch}/{config['nepochs'] - 1}")
+        train_loss, train_img_s = utils.train_one_epoch(
+            model, train_loader, f_loss, optimizer, scheduler, scaler, device, amp_dtype,
+            log_every=config["logging"].get("log_every", 100),
+        )
+        val = utils.evaluate(model, valid_loader, f_loss, device, amp_dtype, num_classes)
+
+        is_best = best_checkpoint.update(val["macro_f1"])
+        if is_best:
+            save_f1_per_class(run_dir / "f1_per_class_best.csv", val["f1_per_class"], data_config["classes"])
+        utils.save_checkpoint(last_path, model, optimizer, scheduler, scaler, epoch, best_checkpoint.best_score)
+
+        last_epoch_seconds = time.time() - t_epoch
+        row = {
+            "epoch": epoch,
+            "train_loss": f"{train_loss:.4f}",
+            "train_img_s": f"{train_img_s:.0f}",
+            "val_loss": f"{val['loss']:.4f}",
+            "val_accuracy": f"{val['accuracy']:.4f}",
+            "val_macro_f1": f"{val['macro_f1']:.4f}",
+            "lr_head": f"{optimizer.param_groups[-1]['lr']:.2e}",
+            "epoch_minutes": f"{last_epoch_seconds / 60:.1f}",
+            "best": int(is_best),
+        }
+        append_metrics(run_dir / "metrics.csv", row)
+        logging.info(
+            f"[Epoch {epoch}] train loss {train_loss:.3f} | val loss {val['loss']:.3f} | "
+            f"val acc {val['accuracy']:.4f} | VAL MACRO-F1 {val['macro_f1']:.4f}"
+            f"{'  [>> MEILLEUR <<]' if is_best else ''} | {last_epoch_seconds / 60:.1f} min"
+        )
         if wandb_log is not None:
-            logging.info("Logging on wandb")
-            wandb_log(metrics)
+            wandb_log({k: float(v) for k, v in row.items()})
+
+    logging.info(f"= Entraînement terminé. Meilleure macro-F1 val : {best_checkpoint.best_score:.4f} "
+                 f"-> {run_dir / 'best_model.pt'}")
 
 
 def test(config):
-    raise NotImplementedError
+    raise NotImplementedError("Commande test : à écrire après la baseline (étape suivante du plan).")
 
+
+COMMANDS = {"train": train, "test": test}
 
 if __name__ == "__main__":
-    logging.basicConfig(stream=sys.stdout, level=logging.INFO, format="%(message)s")
+    logging.basicConfig(stream=sys.stdout, level=logging.INFO, format="%(asctime)s %(message)s",
+                        datefmt="%H:%M:%S")
 
-    if len(sys.argv) != 3:
+    if len(sys.argv) != 3 or sys.argv[2] not in COMMANDS:
         logging.error(f"Usage : {sys.argv[0]} config.yaml <train|test>")
         sys.exit(-1)
 
     logging.info("Loading {}".format(sys.argv[1]))
     config = yaml.safe_load(open(sys.argv[1], "r"))
-
-    command = sys.argv[2]
-    eval(f"{command}(config)")
+    COMMANDS[sys.argv[2]](config)

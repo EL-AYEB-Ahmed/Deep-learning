@@ -1,12 +1,27 @@
 # coding: utf-8
+"""
+Briques de l'entraînement : seed, une epoch d'entraînement, évaluation (macro-F1),
+sauvegarde / reprise des checkpoints.
+"""
 
 # Standard imports
+import logging
 import os
+import random
+import time
 
 # External imports
+import numpy as np
 import torch
 import torch.nn
-import tqdm
+from sklearn.metrics import f1_score
+
+
+def set_seed(seed):
+    random.seed(seed)
+    np.random.seed(seed)
+    torch.manual_seed(seed)
+    torch.cuda.manual_seed_all(seed)
 
 
 def generate_unique_logpath(logdir, raw_run_name):
@@ -28,9 +43,15 @@ def generate_unique_logpath(logdir, raw_run_name):
         i = i + 1
 
 
+def get_amp_dtype(amp):
+    """amp: 'bf16' (3090, 5080), 'fp16' (2080 Ti, 1080 Ti) ou 'none'."""
+    return {"bf16": torch.bfloat16, "fp16": torch.float16, "none": None}[amp]
+
+
 class ModelCheckpoint(object):
     """
-    Early stopping callback
+    Sauvegarde les poids du modèle quand le score s'améliore.
+    Pour nous : score = macro-F1 de validation, donc min_is_best=False.
     """
 
     def __init__(
@@ -55,86 +76,136 @@ class ModelCheckpoint(object):
 
     def update(self, score):
         if self.is_better(score):
-            torch.save(self.model.state_dict(), self.savepath)
+            atomic_save(self.model.state_dict(), self.savepath)
             self.best_score = score
             return True
         return False
 
 
-def train(model, loader, f_loss, optimizer, device, dynamic_display=True):
+def atomic_save(obj, path):
     """
-    Train a model for one epoch, iterating over the loader
-    using the f_loss to compute the loss and the optimizer
-    to update the parameters of the model.
-    Arguments :
-    model     -- A torch.nn.Module object
-    loader    -- A torch.utils.data.DataLoader
-    f_loss    -- The loss function, i.e. a loss Module
-    optimizer -- A torch.optim.Optimzer object
-    device    -- A torch.device
-    Returns :
-    The averaged train metrics computed over a sliding window
+    Écrit d'abord dans un fichier temporaire puis renomme : si le job est tué pendant
+    l'écriture, l'ancien checkpoint reste intact (un renommage est instantané).
     """
+    tmp_path = str(path) + ".tmp"
+    torch.save(obj, tmp_path)
+    os.replace(tmp_path, path)
 
-    # We enter train mode.
-    # This is important for layers such as dropout, batchnorm, ...
+
+def save_checkpoint(path, model, optimizer, scheduler, scaler, epoch, best_score):
+    """last.pt : tout ce qu'il faut pour reprendre l'entraînement exactement là où il s'est arrêté."""
+    atomic_save(
+        {
+            "epoch": epoch,  # dernière epoch TERMINÉE
+            "model": model.state_dict(),
+            "optimizer": optimizer.state_dict(),
+            "scheduler": scheduler.state_dict(),
+            "scaler": scaler.state_dict() if scaler is not None else None,
+            "best_score": best_score,
+            "torch_rng": torch.get_rng_state(),
+        },
+        path,
+    )
+
+
+def load_checkpoint(path, model, optimizer, scheduler, scaler, device):
+    """Retourne (prochaine epoch à faire, meilleur score déjà atteint)."""
+    ckpt = torch.load(path, map_location=device, weights_only=False)
+    model.load_state_dict(ckpt["model"])
+    optimizer.load_state_dict(ckpt["optimizer"])
+    scheduler.load_state_dict(ckpt["scheduler"])
+    if scaler is not None and ckpt["scaler"] is not None:
+        scaler.load_state_dict(ckpt["scaler"])
+    torch.set_rng_state(ckpt["torch_rng"])
+    return ckpt["epoch"] + 1, ckpt["best_score"]
+
+
+def train_one_epoch(model, loader, f_loss, optimizer, scheduler, scaler, device, amp_dtype, log_every=100):
+    """
+    Une epoch d'entraînement. Le LR est mis à jour à chaque itération (scheduler.step()).
+    Affiche toutes les `log_every` itérations : loss, LR, débit (images/s) et la part du temps
+    passée à ATTENDRE les données. Si cette part est grande (> 30 %), le GPU attend le
+    dataloader : le goulot est le disque ou le décodage, pas le modèle.
+    Retourne (loss moyenne, débit moyen en images/s).
+    """
     model.train()
 
-    total_loss = 0
-    num_samples = 0
-    for i, (inputs, targets) in (pbar := tqdm.tqdm(enumerate(loader))):
+    total_loss, num_samples = 0.0, 0
+    window_samples, window_data_time = 0, 0.0
+    t_epoch = t_window = t_last = time.time()
 
-        inputs, targets = inputs.to(device), targets.to(device)
+    for i, (inputs, targets) in enumerate(loader):
+        window_data_time += time.time() - t_last
 
-        # Compute the forward propagation
-        outputs = model(inputs)
+        inputs = inputs.to(device, non_blocking=True)
+        targets = targets.to(device, non_blocking=True)
 
-        loss = f_loss(outputs, targets)
+        with torch.autocast(device_type=device.type, dtype=amp_dtype, enabled=amp_dtype is not None):
+            outputs = model(inputs)
+            loss = f_loss(outputs, targets)
 
-        # Backward and optimize
-        optimizer.zero_grad()
-        loss.backward()
-        optimizer.step()
+        optimizer.zero_grad(set_to_none=True)
+        if scaler is not None:  # fp16 : mise à l'échelle de la loss pour éviter les gradients nuls
+            scaler.scale(loss).backward()
+            scaler.step(optimizer)
+            scaler.update()
+        else:
+            loss.backward()
+            optimizer.step()
+        scheduler.step()
 
-        # Update the metrics
-        # We here consider the loss is batch normalized
-        total_loss += inputs.shape[0] * loss.item()
-        num_samples += inputs.shape[0]
-        pbar.set_description(f"Train loss : {total_loss/num_samples:.2f}")
+        batch_size = inputs.shape[0]
+        total_loss += batch_size * loss.item()  # .item() synchronise le GPU : les temps mesurés sont réels
+        num_samples += batch_size
+        window_samples += batch_size
 
-    return total_loss / num_samples
+        if (i + 1) % log_every == 0:
+            elapsed = time.time() - t_window
+            lrs = {g["name"]: g["lr"] for g in optimizer.param_groups}
+            logging.info(
+                f"  it {i + 1}/{len(loader)} | loss {total_loss / num_samples:.3f} | "
+                f"lr tête {lrs.get('head_decay', 0):.2e} backbone {lrs.get('backbone_decay', 0):.2e} | "
+                f"{window_samples / elapsed:.0f} img/s | attente données {100 * window_data_time / elapsed:.0f} %"
+            )
+            window_samples, window_data_time, t_window = 0, 0.0, time.time()
+
+        t_last = time.time()
+
+    return total_loss / num_samples, num_samples / (time.time() - t_epoch)
 
 
-def test(model, loader, f_loss, device):
+@torch.no_grad()
+def evaluate(model, loader, f_loss, device, amp_dtype, num_classes):
     """
-    Test a model over the loader
-    using the f_loss as metrics
-    Arguments :
-    model     -- A torch.nn.Module object
-    loader    -- A torch.utils.data.DataLoader
-    f_loss    -- The loss function, i.e. a loss Module
-    device    -- A torch.device
-    Returns :
+    Évaluation sur la validation. Retourne un dict avec :
+      loss, accuracy, macro_f1 (LA métrique du challenge), et f1_per_class (pour analyser
+      quelles classes échouent).
     """
-
-    # We enter eval mode.
-    # This is important for layers such as dropout, batchnorm, ...
     model.eval()
 
-    total_loss = 0
-    num_samples = 0
-    for (inputs, targets) in loader:
+    total_loss, num_samples = 0.0, 0
+    all_preds, all_targets = [], []
+    for inputs, targets in loader:
+        inputs = inputs.to(device, non_blocking=True)
+        targets = targets.to(device, non_blocking=True)
 
-        inputs, targets = inputs.to(device), targets.to(device)
+        with torch.autocast(device_type=device.type, dtype=amp_dtype, enabled=amp_dtype is not None):
+            outputs = model(inputs)
+            loss = f_loss(outputs, targets)
 
-        # Compute the forward propagation
-        outputs = model(inputs)
-
-        loss = f_loss(outputs, targets)
-
-        # Update the metrics
-        # We here consider the loss is batch normalized
         total_loss += inputs.shape[0] * loss.item()
         num_samples += inputs.shape[0]
+        all_preds.append(outputs.argmax(dim=1).cpu())
+        all_targets.append(targets.cpu())
 
-    return total_loss / num_samples
+    preds = torch.cat(all_preds).numpy()
+    targets = torch.cat(all_targets).numpy()
+
+    # labels=range(num_classes) : une classe jamais prédite compte avec F1 = 0 (comme sur Kaggle)
+    labels = list(range(num_classes))
+    return {
+        "loss": total_loss / num_samples,
+        "accuracy": float((preds == targets).mean()),
+        "macro_f1": float(f1_score(targets, preds, labels=labels, average="macro", zero_division=0)),
+        "f1_per_class": f1_score(targets, preds, labels=labels, average=None, zero_division=0),
+    }

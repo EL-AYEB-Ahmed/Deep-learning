@@ -1,0 +1,44 @@
+# SMOKE TEST — version dani02 (lancée à la main dans la session interactive, pas via sbatch)
+# Identique à smoke.yaml, sauf : données lues sur le NAS (dani02 n'a pas forcément /scratch)
+# et dossier de run séparé.
+# Rappel : ce test vérifie que la chaîne tourne ; la macro-F1 sera ~0, c'est normal.
+
+seed: 42
+nepochs: 2
+max_hours: 0.4
+amp: bf16
+
+data:
+  root: /mounts/datasets/datasets/2026-iNaturalist
+  train_index: /usr/users/sdim/sdim_14/projet_dl/data/train_index.csv
+  val_split: /usr/users/sdim/sdim_14/projet_dl/splits/val_split.csv
+  classes: /usr/users/sdim/sdim_14/projet_dl/splits/classes.csv
+  img_size: 224
+  batch_size: 64
+  num_workers: 8
+  samples_per_epoch: 2000
+  train_max_per_class: 5
+  val_max_per_class: 2
+
+model:
+  class: TimmModel
+  name: convnext_tiny.fb_in1k
+  pretrained: true
+  drop_path_rate: 0.1
+
+loss:
+  name: CrossEntropyLoss
+  label_smoothing: 0.0
+
+optim:
+  algo: AdamW
+  lr_backbone: 1.0e-4
+  lr_head: 1.0e-3
+  weight_decay: 0.05
+  warmup_epochs: 1
+  min_lr_ratio: 0.01
+
+logging:
+  logdir: /usr/users/sdim/sdim_14/projet_dl/runs
+  run_name: smoke_dani
+  log_every: 5

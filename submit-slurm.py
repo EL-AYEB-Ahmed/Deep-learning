@@ -31,8 +31,10 @@ DATA_DIR = "/scratch/datasets/2026-iNaturalist"
 TARGETS = {
     # RTX 3090 uniquement (sh01–sh09) : pour les vrais entraînements
     "3090": "sh00,sh[10-22],tx[00-16],dani[01-17]",
-    # n'importe quel nœud qui a /scratch (sh00–sh16, tx00–tx03) : pour les tests rapides
-    "any-scratch": "sh[17-22],tx[04-16],dani[01-17]",
+    # tests rapides : nœuds qui ont /scratch ET un GPU supporté par torch 2.15
+    # (sh00 3080, sh01–sh09 3090, tx00–tx03 2080 Ti en gpu_inter).
+    # Exclus : sh10–sh16 (GTX 1080 Ti, Pascal) -> « no kernel image is available » avec torch 2.15.
+    "any-scratch": "sh[10-22],tx[04-16],dani[01-17]",
 }
 
 

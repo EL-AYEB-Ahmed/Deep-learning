@@ -2,7 +2,7 @@
 """
 Point d'entrée.
     python -m projet_dl.main config.yaml train
-    python -m projet_dl.main config.yaml test     (pas encore écrit)
+    python -m projet_dl.main config.yaml test [dossier_images_test] [checkpoint.pt]
 
 Le chemin des données d'entraînement est dans la config (data.root).
 Le dossier du run est FIXE (logging.logdir / logging.run_name) : relancer la même config
@@ -25,6 +25,7 @@ import torch
 from . import data
 from . import models
 from . import optim
+from . import predict
 from . import utils
 
 METRICS_FIELDS = [
@@ -182,8 +183,9 @@ def train(config):
                  f"-> {run_dir / 'best_model.pt'}")
 
 
-def test(config):
-    raise NotImplementedError("Commande test : à écrire après la baseline (étape suivante du plan).")
+def test(config, *paths):
+    """Écrit le CSV Kaggle. Arguments optionnels : dossier des images de test, puis checkpoint."""
+    predict.test(config, *paths)
 
 
 COMMANDS = {"train": train, "test": test}
@@ -192,10 +194,12 @@ if __name__ == "__main__":
     logging.basicConfig(stream=sys.stdout, level=logging.INFO, format="%(asctime)s %(message)s",
                         datefmt="%H:%M:%S")
 
-    if len(sys.argv) != 3 or sys.argv[2] not in COMMANDS:
-        logging.error(f"Usage : {sys.argv[0]} config.yaml <train|test>")
+    n_args = {"train": (3,), "test": (3, 4, 5)}
+    if len(sys.argv) < 3 or sys.argv[2] not in COMMANDS or len(sys.argv) not in n_args[sys.argv[2]]:
+        logging.error(f"Usage : {sys.argv[0]} config.yaml train\n"
+                      f"        {sys.argv[0]} config.yaml test [dossier_images_test] [checkpoint.pt]")
         sys.exit(-1)
 
     logging.info("Loading {}".format(sys.argv[1]))
     config = yaml.safe_load(open(sys.argv[1], "r"))
-    COMMANDS[sys.argv[2]](config)
+    COMMANDS[sys.argv[2]](config, *sys.argv[3:])

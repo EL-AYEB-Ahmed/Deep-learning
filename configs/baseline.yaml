@@ -19,6 +19,9 @@ data:
   batch_size: 128
   num_workers: 8
   samples_per_epoch: 1000000
+  # Ajout du 2026-12-24 (reprise à l'epoch 11) : copie de 50 % de chaque classe + toute la val sur le SSD
+  # au début de chaque job (~35 min). Répartition des classes inchangée -> même expérience, lecture ~20x plus rapide.
+  stage_fraction: 0.5
 
 model:
   class: TimmModel

@@ -26,6 +26,7 @@ from . import data
 from . import models
 from . import optim
 from . import predict
+from . import stage_data
 from . import utils
 
 METRICS_FIELDS = [
@@ -100,6 +101,10 @@ def train(config):
     # Données
     logging.info("= Données")
     data_config = config["data"]
+    if data_config.get("stage_fraction"):
+        # Copie d'une fraction du train + toute la val sur le SSD du nœud (voir stage_data.py)
+        data_config = stage_data.stage(data_config, data_config["stage_fraction"],
+                                       stage_data.staging_seed(config.get("seed", 42)))
     train_loader, valid_loader, input_size, num_classes = data.get_dataloaders(
         data_config, use_cuda, seed=config.get("seed", 42)
     )

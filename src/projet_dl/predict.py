@@ -115,6 +115,8 @@ def test(config, image_dir=None, checkpoint=None):
     batch_size = test_cfg.get("batch_size", 512)
     num_workers = test_cfg.get("num_workers", config["data"]["num_workers"])
     tta_flip = test_cfg.get("tta_flip", False)
+    # Ajustement des logits par la fréquence des classes (τ réglé sur la validation par calibrate.py)
+    tau = test_cfg.get("logit_adjust_tau", 0.0)
     expected_count = test_cfg.get("expected_count", EXPECTED_TEST_COUNT)
     img_size = config["data"]["img_size"]
 
@@ -133,6 +135,12 @@ def test(config, image_dir=None, checkpoint=None):
     num_classes = data.read_num_classes(config["data"]["classes"])
     logging.info(f"= Modèle : {config['model'].get('name')} <- {checkpoint}")
     model = load_model(config, checkpoint, num_classes, device)
+    logging.info(f"  TTA flip : {tta_flip} | logit adjustment τ = {tau}")
+    adjust = None
+    if tau:
+        from .calibrate import read_log_prior
+        class_counts = os.path.join(os.path.dirname(config["data"]["classes"]), "class_counts.csv")
+        adjust = torch.tensor(tau * read_log_prior(class_counts, num_classes), dtype=torch.float32, device=device)
 
     logging.info(f"= Listage de {image_dir}")
     names = list_test_images(image_dir)
@@ -154,6 +162,8 @@ def test(config, image_dir=None, checkpoint=None):
             logits = model(x).float()
             if tta_flip:
                 logits = logits + model(torch.flip(x, dims=[3])).float()
+            if adjust is not None:
+                logits = logits - adjust
             preds[idx.numpy()] = logits.argmax(dim=1).cpu().numpy()
             bad.extend(idx[~ok].tolist())
             n_done += len(idx)

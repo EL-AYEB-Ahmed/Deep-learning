@@ -2,16 +2,17 @@
 """
 Modèles pré-entraînés chargés via timm.
 
-Règle anti-leakage (règles du challenge) : uniquement des poids ImageNet-1k.
-Sans tag explicite, timm choisit souvent des poids pré-entraînés sur ImageNet-12k/21k
-(ex. convnext_tiny -> in12k_ft_in1k) : on impose donc le tag complet et on refuse les tags douteux.
+Règle anti-leakage (consigne du prof, 2026-12-25) : pas de modèle entraîné sur iNaturalist ; le reste est autorisé
+(ImageNet-1k/12k/21k/22k, CLIP/LAION…).
+On impose le tag complet des poids : sans tag, timm choisit des poids par défaut, et on veut savoir exactement
+lesquels on utilise (traçabilité des expériences).
 """
 
 # External imports
 import timm
 
-# Morceaux de tag interdits ou en zone grise (iNaturalist, ImageNet-12k/21k/22k, CLIP/LAION…)
-FORBIDDEN_TAG_PARTS = ("inat", "in12k", "in21k", "in22k", "clip", "laion", "dino", "bioclip")
+# Morceaux de tag interdits : poids entraînés sur iNaturalist (même base d'images que le challenge)
+FORBIDDEN_TAG_PARTS = ("inat", "bioclip", "treeoflife")
 
 
 def check_pretrained_tag(name):
@@ -23,7 +24,7 @@ def check_pretrained_tag(name):
     tag = name.split(".", 1)[1].lower()
     bad = [p for p in FORBIDDEN_TAG_PARTS if p in tag]
     if bad:
-        raise ValueError(f"Tag de poids '{tag}' refusé ({bad}) : seuls les poids ImageNet-1k sont autorisés.")
+        raise ValueError(f"Tag de poids '{tag}' refusé ({bad}) : poids entraînés sur iNaturalist interdits.")
 
 
 def TimmModel(cfg, input_size, num_classes):

@@ -2,7 +2,7 @@
 """
 Modèles pré-entraînés chargés via timm.
 
-Règle anti-leakage (CLAUDE.md) : uniquement des poids ImageNet-1k.
+Règle anti-leakage (règles du challenge) : uniquement des poids ImageNet-1k.
 Sans tag explicite, timm choisit souvent des poids pré-entraînés sur ImageNet-12k/21k
 (ex. convnext_tiny -> in12k_ft_in1k) : on impose donc le tag complet et on refuse les tags douteux.
 """

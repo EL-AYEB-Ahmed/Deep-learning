@@ -33,6 +33,7 @@ def TimmModel(cfg, input_size, num_classes):
       name            nom timm AVEC tag, ex. convnext_tiny.fb_in1k
       pretrained      True par défaut
       drop_path_rate  stochastic depth (régularisation), 0.1 par défaut
+      kwargs          arguments supplémentaires de timm.create_model (ex. img_size)
     La tête de classification ImageNet (1000 classes) est remplacée par une tête
     neuve à num_classes sorties, initialisée aléatoirement.
     """
@@ -44,4 +45,5 @@ def TimmModel(cfg, input_size, num_classes):
         pretrained=pretrained,
         num_classes=num_classes,
         drop_path_rate=cfg.get("drop_path_rate", 0.1),
+        **cfg.get("kwargs", {}),  # ex. img_size: 224 pour un modèle pré-entraîné en 448 px (EVA-02)
     )

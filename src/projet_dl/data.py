@@ -68,7 +68,12 @@ class IndexDataset(torch.utils.data.Dataset):
         return self.transform(img), int(self.labels[idx])
 
 
-def build_transforms(img_size):
+def norm_stats(data_config):
+    """Moyenne / écart-type de normalisation : ceux du pré-entraînement du modèle (ImageNet par défaut, CLIP pour EVA-02)."""
+    return tuple(data_config.get("mean", IMAGENET_MEAN)), tuple(data_config.get("std", IMAGENET_STD))
+
+
+def build_transforms(img_size, mean=IMAGENET_MEAN, std=IMAGENET_STD):
     train_tf = transforms.Compose(
         [
             # scale min 0.35 (au lieu de 0.08 par défaut) : les images sont déjà petites (240 px),
@@ -76,7 +81,7 @@ def build_transforms(img_size):
             transforms.RandomResizedCrop(img_size, scale=(0.35, 1.0)),
             transforms.RandomHorizontalFlip(),
             transforms.ToTensor(),
-            transforms.Normalize(IMAGENET_MEAN, IMAGENET_STD),
+            transforms.Normalize(mean, std),
         ]
     )
     # Validation / test : déterministe. Petit côté -> img_size, puis crop central carré.
@@ -85,7 +90,7 @@ def build_transforms(img_size):
             transforms.Resize(img_size),
             transforms.CenterCrop(img_size),
             transforms.ToTensor(),
-            transforms.Normalize(IMAGENET_MEAN, IMAGENET_STD),
+            transforms.Normalize(mean, std),
         ]
     )
     return train_tf, eval_tf
@@ -101,13 +106,14 @@ def get_dataloaders(data_config, use_cuda, seed=42):
       img_size           224
       batch_size, num_workers
       samples_per_epoch  nb d'images tirées au hasard (sans remise) à chaque epoch, ex. 1000000
-    Clés optionnelles (tests rapides) : train_max_per_class, val_max_per_class
+    Clés optionnelles : mean, std (normalisation du pré-entraînement, ImageNet par défaut),
+                        train_max_per_class, val_max_per_class (tests rapides)
     """
     image_dir = os.path.join(data_config["root"], "train")
     if not os.path.isdir(image_dir):
         raise FileNotFoundError(f"Dossier d'images introuvable : {image_dir}")
 
-    train_tf, eval_tf = build_transforms(data_config["img_size"])
+    train_tf, eval_tf = build_transforms(data_config["img_size"], *norm_stats(data_config))
 
     logging.info("  - Lecture de l'index")
     train_paths, train_labels = read_index(

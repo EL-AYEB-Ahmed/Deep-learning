@@ -59,7 +59,7 @@ def val_logits(model, config, device, amp_dtype):
     order = np.argsort([inode_of[p] for p in rel])
     paths, labels = paths[order], labels[order]
 
-    _, eval_tf = data.build_transforms(data_cfg["img_size"])
+    _, eval_tf = data.build_transforms(data_cfg["img_size"], *data.norm_stats(data_cfg))
     dataset = data.IndexDataset(image_dir, paths, labels, eval_tf)
     loader = torch.utils.data.DataLoader(dataset, batch_size=256, shuffle=False,
                                          num_workers=data_cfg["num_workers"], pin_memory=True)

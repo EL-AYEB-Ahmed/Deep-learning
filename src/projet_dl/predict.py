@@ -146,7 +146,7 @@ def test(config, image_dir=None, checkpoint=None):
     names = list_test_images(image_dir)
     logging.info(f"  {len(names)} fichiers ({time.time() - t0:.0f} s)")
 
-    _, eval_tf = data.build_transforms(img_size)
+    _, eval_tf = data.build_transforms(img_size, *data.norm_stats(config["data"]))
     dataset = TestDataset(image_dir, names, eval_tf, img_size)
     loader = torch.utils.data.DataLoader(
         dataset, batch_size=batch_size, shuffle=False,  # garder l'ordre des inodes

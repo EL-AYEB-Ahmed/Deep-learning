@@ -13,6 +13,7 @@ Config attendue :
       weight_decay: 0.05
       warmup_epochs: 1       # montée linéaire du LR depuis ~0
       min_lr_ratio: 0.01     # LR final = 1 % du LR de départ
+      layer_decay: 0.8       # optionnel (ViT) : LR plus faible pour les premières couches du backbone
 """
 
 # Standard imports
@@ -60,10 +61,46 @@ def get_param_groups(model, cfg):
     return [dict(g, name=name) for name, g in groups.items() if g["params"]]
 
 
+def get_layer_decay_groups(model, cfg):
+    """
+    « Layer-wise LR decay » (recette standard pour fine-tuner un ViT comme EVA-02) :
+    la couche k (sur L) du backbone reçoit lr_backbone * layer_decay^(L - k).
+    Les premières couches (motifs génériques : bords, textures) bougent peu, les dernières
+    (motifs proches de la tâche) davantage ; la tête neuve garde lr_head.
+    Les groupes et facteurs viennent de timm (param_groups_layer_decay), qui connaît la structure du modèle.
+    """
+    from timm.optim import param_groups_layer_decay
+
+    no_wd = model.no_weight_decay() if hasattr(model, "no_weight_decay") else ()
+    groups = param_groups_layer_decay(model, weight_decay=cfg["weight_decay"], no_weight_decay_list=no_wd,
+                                      layer_decay=cfg["layer_decay"])
+    head_ids = {id(p) for p in model.get_classifier().parameters()}
+    backbone, head = [], []
+    for g in groups:
+        params = [p for p in g["params"] if p.requires_grad]
+        is_head = [id(p) in head_ids for p in params]
+        decay = "decay" if g["weight_decay"] > 0 else "no_decay"
+        if any(is_head):
+            # La tête est dans le dernier groupe de timm : on la sépare pour lui donner lr_head
+            hp = [p for p, h in zip(params, is_head) if h]
+            head.append({"params": hp, "lr": cfg["lr_head"], "weight_decay": g["weight_decay"], "name": f"head_{decay}"})
+            params = [p for p, h in zip(params, is_head) if not h]
+        if params:
+            backbone.append({"params": params, "lr": cfg["lr_backbone"] * g["lr_scale"],
+                             "weight_decay": g["weight_decay"], "scale": g["lr_scale"], "name": f"layer_{decay}"})
+    # Nom « backbone_decay » donné au groupe le plus haut (facteur 1) : c'est le LR affiché dans les logs
+    top = max((g for g in backbone if g["weight_decay"] > 0), key=lambda g: g["scale"])
+    top["name"] = "backbone_decay"
+    for g in backbone:
+        g.pop("scale")
+    return backbone + head  # tête en dernier : main.py lit le LR de la tête dans param_groups[-1]
+
+
 def get_optimizer(cfg, model):
     if cfg["algo"] != "AdamW":
         raise ValueError(f"Optimiseur inconnu : {cfg['algo']}")
-    return torch.optim.AdamW(get_param_groups(model, cfg))
+    groups = get_layer_decay_groups(model, cfg) if cfg.get("layer_decay") else get_param_groups(model, cfg)
+    return torch.optim.AdamW(groups)
 
 
 def get_scheduler(cfg, optimizer, steps_per_epoch, nepochs):

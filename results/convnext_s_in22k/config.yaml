@@ -1,0 +1,33 @@
+amp: bf16
+data:
+  batch_size: 128
+  classes: /usr/users/sdim/sdim_14/projet_dl/splits/classes.csv
+  img_size: 224
+  num_workers: 8
+  root: /scratch/datasets/2026-iNaturalist
+  samples_per_epoch: 1000000
+  stage_fraction: 0.5
+  train_index: /usr/users/sdim/sdim_14/projet_dl/data/train_index.csv
+  val_split: /usr/users/sdim/sdim_14/projet_dl/splits/val_split.csv
+logging:
+  log_every: 100
+  logdir: /usr/users/sdim/sdim_14/projet_dl/runs
+  run_name: convnext_s_in22k
+loss:
+  label_smoothing: 0.0
+  name: CrossEntropyLoss
+max_hours: 46.5
+model:
+  class: TimmModel
+  drop_path_rate: 0.1
+  name: convnext_small.fb_in22k_ft_in1k
+  pretrained: true
+nepochs: 30
+optim:
+  algo: AdamW
+  lr_backbone: 0.0001
+  lr_head: 0.001
+  min_lr_ratio: 0.01
+  warmup_epochs: 1
+  weight_decay: 0.05
+seed: 42

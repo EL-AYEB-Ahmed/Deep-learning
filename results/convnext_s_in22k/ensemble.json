@@ -1,0 +1,6 @@
+{
+  "modeles": [
+    "convnext_s_in22k"
+  ],
+  "poids_ensemble": null
+}

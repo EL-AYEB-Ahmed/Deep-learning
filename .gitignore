@@ -30,3 +30,4 @@ config.yaml
 
 # for local sample of the dataset
 /data/
+rapport/*.zip

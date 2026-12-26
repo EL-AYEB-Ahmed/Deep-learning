@@ -1,0 +1,13 @@
+{
+  "sans TTA": {
+    "tau": 1.0,
+    "macro_f1": 0.8548,
+    "macro_f1_tau0": 0.843
+  },
+  "TTA flip": {
+    "tau": 1.8,
+    "macro_f1": 0.8572,
+    "macro_f1_tau0": 0.8454
+  },
+  "checkpoint": "/usr/users/sdim/sdim_14/projet_dl/runs/baseline_convnext_t/best_model.pt"
+}

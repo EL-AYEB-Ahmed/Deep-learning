@@ -1,0 +1,47 @@
+# Expérience 5 — EVA-02 Small (22 M paramètres), MIM ImageNet-22k + fine-tuning 1k, même recette qu'eva02_base.
+# Rapide (450 img/s sur 2080 Ti) et 7,5 Go en batch 128 : tient sur 3090 ET 3080 (sh00) -> --target any-scratch.
+# Lancer : uv run --no-project submit-slurm.py configs/eva02_small.yaml --target any-scratch
+
+seed: 42
+nepochs: 30           # ~35 min / epoch attendu -> ~18 h
+max_hours: 46.5
+amp: bf16
+
+data:
+  root: /scratch/datasets/2026-iNaturalist
+  train_index: /usr/users/sdim/sdim_14/projet_dl/data/train_index.csv
+  val_split: /usr/users/sdim/sdim_14/projet_dl/splits/val_split.csv
+  classes: /usr/users/sdim/sdim_14/projet_dl/splits/classes.csv
+  img_size: 224
+  mean: [0.48145466, 0.4578275, 0.40821073]   # normalisation CLIP (pretrained_cfg d'EVA-02)
+  std: [0.26862954, 0.26130258, 0.27577711]
+  batch_size: 128
+  num_workers: 8
+  samples_per_epoch: 1000000
+  stage_fraction: 0.5   # copie de 50 % de chaque classe + toute la val sur le SSD (~35 min)
+
+model:
+  class: TimmModel
+  name: eva02_small_patch14_336.mim_in22k_ft_in1k   # tag complet obligatoire
+  pretrained: true
+  drop_path_rate: 0.1
+  kwargs:
+    img_size: 224
+
+loss:
+  name: CrossEntropyLoss
+  label_smoothing: 0.1
+
+optim:
+  algo: AdamW
+  lr_backbone: 1.0e-4   # LR de la dernière couche ; la couche k reçoit 1e-4 * 0.8^(L-k)
+  lr_head: 1.0e-3
+  weight_decay: 0.05
+  layer_decay: 0.8
+  warmup_epochs: 1
+  min_lr_ratio: 0.01
+
+logging:
+  logdir: /usr/users/sdim/sdim_14/projet_dl/runs
+  run_name: eva02_small
+  log_every: 200

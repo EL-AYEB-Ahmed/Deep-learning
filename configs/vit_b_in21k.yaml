@@ -1,0 +1,46 @@
+# Expérience 6 — ViT-Base/16 (augreg2), pré-entraîné ImageNet-21k puis fine-tuné 1k. Autre famille de ViT pour l'ensemble.
+# Recette ViT (layer decay 0.8, label smoothing 0.1), normalisation (0.5, 0.5, 0.5) de ce modèle.
+# 5,9 Go en batch 64 : tient sur 3090 et 3080 -> --target any-scratch.
+# Lancer : uv run --no-project submit-slurm.py configs/vit_b_in21k.yaml --target any-scratch
+
+seed: 42
+nepochs: 20           # ~45 min / epoch attendu -> ~15 h
+max_hours: 46.5
+amp: bf16
+
+data:
+  root: /scratch/datasets/2026-iNaturalist
+  train_index: /usr/users/sdim/sdim_14/projet_dl/data/train_index.csv
+  val_split: /usr/users/sdim/sdim_14/projet_dl/splits/val_split.csv
+  classes: /usr/users/sdim/sdim_14/projet_dl/splits/classes.csv
+  img_size: 224
+  mean: [0.5, 0.5, 0.5]   # normalisation du pretrained_cfg de ce ViT
+  std: [0.5, 0.5, 0.5]
+  batch_size: 64
+  num_workers: 8
+  samples_per_epoch: 1000000
+  stage_fraction: 0.5   # copie de 50 % de chaque classe + toute la val sur le SSD (~35 min)
+
+model:
+  class: TimmModel
+  name: vit_base_patch16_224.augreg2_in21k_ft_in1k   # tag complet obligatoire
+  pretrained: true
+  drop_path_rate: 0.1
+
+loss:
+  name: CrossEntropyLoss
+  label_smoothing: 0.1
+
+optim:
+  algo: AdamW
+  lr_backbone: 1.0e-4   # LR de la dernière couche ; la couche k reçoit 1e-4 * 0.8^(L-k)
+  lr_head: 1.0e-3
+  weight_decay: 0.05
+  layer_decay: 0.8
+  warmup_epochs: 1
+  min_lr_ratio: 0.01
+
+logging:
+  logdir: /usr/users/sdim/sdim_14/projet_dl/runs
+  run_name: vit_b_in21k
+  log_every: 200

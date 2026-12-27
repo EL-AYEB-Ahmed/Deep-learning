@@ -1,0 +1,48 @@
+# MINI-DUEL à budget égal (2080 Ti, gpu_tp, ~30 min) : configs/vit_b_clip_laion2b.yaml réduit à 2 x 40 000 images
+# (20 images/classe), validation sur 5 images/classe (10 925). Même réglage pour les deux modèles.
+# But : vérifier que le modèle tourne et comparer la vitesse d'apprentissage. PAS un résultat final.
+# Lancer : uv run --no-project submit-slurm.py configs/mini_vit_b_clip.yaml --partition gpu_tp --time 02:00:00 --target any-scratch
+seed: 42
+nepochs: 2
+max_hours: 1.6
+amp: bf16
+data:
+  root: /scratch/datasets/2026-iNaturalist
+  train_index: /usr/users/sdim/sdim_14/projet_dl/data/train_index.csv
+  val_split: /usr/users/sdim/sdim_14/projet_dl/splits/val_split.csv
+  classes: /usr/users/sdim/sdim_14/projet_dl/splits/classes.csv
+  img_size: 224
+  mean:
+  - 0.48145466
+  - 0.4578275
+  - 0.40821073
+  std:
+  - 0.26862954
+  - 0.26130258
+  - 0.27577711
+  batch_size: 32
+  num_workers: 8
+  samples_per_epoch: 40000
+  train_max_per_class: 20
+  val_max_per_class: 5
+model:
+  class: TimmModel
+  name: vit_base_patch16_clip_224.laion2b_ft_in12k_in1k
+  pretrained: true
+  drop_path_rate: 0.1
+loss:
+  name: CrossEntropyLoss
+  label_smoothing: 0.1
+optim:
+  algo: AdamW
+  lr_backbone: 0.0001
+  lr_head: 0.001
+  weight_decay: 0.05
+  layer_decay: 0.8
+  warmup_epochs: 0.5
+  min_lr_ratio: 0.01
+  grad_accum_steps: 2
+logging:
+  logdir: /usr/users/sdim/sdim_14/projet_dl/runs
+  run_name: mini_vit_b_clip
+  log_every: 100

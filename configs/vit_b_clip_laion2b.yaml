@@ -1,0 +1,50 @@
+# Expérience 8 — ViT-B/16 pré-entraîné CLIP sur LAION-2B (images du web + légendes), puis fine-tuné ImageNet-12k -> 1k.
+# Autorisé : la fiche officielle (timm/vit_base_patch16_clip_224.laion2b_ft_in12k_in1k) liste LAION-2B, ImageNet-12k
+# et ImageNet-1k, pas iNaturalist (règle du prof : seuls les modèles entraînés sur la base iNaturalist sont interdits).
+# UNE SEULE variable par rapport à l'expérience 3 (eva02_base.yaml) : le backbone. Même recette
+# (normalisation CLIP, layer decay 0.8, label smoothing 0.1, batch 64, 20 x 1M images, copie SSD 50 %).
+# Intérêt : pré-entraînement très différent d'ImageNet -> bon candidat seul ET pour l'ensemble avec EVA-02.
+# ViT-B/16 : 196 tokens (EVA-02 B/14 : 256) -> plus rapide qu'EVA par image.
+# Lancer : uv run --no-project submit-slurm.py configs/vit_b_clip_laion2b.yaml
+
+seed: 42
+nepochs: 20           # < 28 h sur 3090 (EVA-02 B : 82 min/epoch ; ViT-B/16 plus rapide)
+max_hours: 46.5
+amp: bf16
+
+data:
+  root: /scratch/datasets/2026-iNaturalist
+  train_index: /usr/users/sdim/sdim_14/projet_dl/data/train_index.csv
+  val_split: /usr/users/sdim/sdim_14/projet_dl/splits/val_split.csv
+  classes: /usr/users/sdim/sdim_14/projet_dl/splits/classes.csv
+  img_size: 224
+  mean: [0.48145466, 0.4578275, 0.40821073]   # normalisation CLIP (pretrained_cfg du modèle)
+  std: [0.26862954, 0.26130258, 0.27577711]
+  batch_size: 64
+  num_workers: 8
+  samples_per_epoch: 1000000
+  stage_fraction: 0.5   # copie de 50 % de chaque classe + toute la val sur le SSD (~35 min)
+
+model:
+  class: TimmModel
+  name: vit_base_patch16_clip_224.laion2b_ft_in12k_in1k   # tag complet obligatoire
+  pretrained: true
+  drop_path_rate: 0.1
+
+loss:
+  name: CrossEntropyLoss
+  label_smoothing: 0.1
+
+optim:
+  algo: AdamW
+  lr_backbone: 1.0e-4   # LR de la dernière couche ; la couche k reçoit 1e-4 * 0.8^(L-k)
+  lr_head: 1.0e-3
+  weight_decay: 0.05
+  layer_decay: 0.8
+  warmup_epochs: 1
+  min_lr_ratio: 0.01
+
+logging:
+  logdir: /usr/users/sdim/sdim_14/projet_dl/runs
+  run_name: vit_b_clip_laion2b
+  log_every: 200

@@ -1,11 +1,12 @@
 # Ensemble EVA-02 Base + ConvNeXt-Small 22k (deux familles différentes : ViT et CNN).
-# Poids choisis sur la validation PONDÉRÉE façon test par :
-#   python -m projet_dl.ensemble runs/eva02_base runs/convnext_s_in22k   -> runs/eva02_base/ensemble.json
-# (valeurs provisoires ci-dessous, à remplacer par celles d'ensemble.json avant de lancer)
-# Lancer : python -m projet_dl.combine configs/ensemble_eva_convnext.yaml
+# Poids choisis sur la validation PONDÉRÉE façon test (2026-12-27) par :
+#   python -m projet_dl.ensemble runs/eva02_base runs/convnext_s_in22k runs/eva02_small
+#   -> EVA seul 0.8995 | ConvNeXt-S seul 0.8778 | EVA-S seul 0.8530 | ensemble 0.7/0.3/0.0 : 0.9103
+# EVA prédit sans TTA (gpu_tp), ConvNeXt-S avec TTA.
+# Lancer : sbatch slurm/combine.sbatch configs/ensemble_eva_convnext.yaml
 modeles:
-  - topk: /usr/users/sdim/sdim_14/projet_dl/runs/eva02_base/submission_tta.topk.npz
-    poids: 0.5
+  - topk: /usr/users/sdim/sdim_14/projet_dl/runs/eva02_base/submission_notta.topk.npz
+    poids: 0.7
   - topk: /usr/users/sdim/sdim_14/projet_dl/runs/convnext_s_in22k/submission_tta_topk.topk.npz
-    poids: 0.5
+    poids: 0.3
 output: /usr/users/sdim/sdim_14/projet_dl/runs/ensemble/submission_eva_convnext.csv

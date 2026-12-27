@@ -58,6 +58,9 @@ def make_job(job_name, commit_id, config_path, partition, time_limit, exclude):
 #SBATCH --error={PROJECT_DIR}/logs/%x_%j.err
 
 set -e
+# Images copiées sur le SSD du nœud : effacées explicitement en fin de job (même en cas d'erreur),
+# en plus de l'effacement automatique de $TMPDIR par le cluster. Aucune copie ne doit survivre au job.
+trap 'rm -rf "$TMPDIR/inat"' EXIT
 echo "Job $SLURM_JOB_ID sur $(hostname), démarré le $(date)"
 echo "Commit : {commit_id}"
 echo "Config : {config_path}"

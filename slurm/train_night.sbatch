@@ -13,6 +13,9 @@
 #SBATCH --output=/usr/users/sdim/sdim_14/projet_dl/logs/%x_%j.out
 #SBATCH --error=/usr/users/sdim/sdim_14/projet_dl/logs/%x_%j.err
 set -e
+# Images copiées sur le SSD du nœud : effacées explicitement en fin de job (même en cas d'erreur),
+# en plus de l'effacement automatique de $TMPDIR par le cluster. Aucune copie ne doit survivre au job.
+trap 'rm -rf "$TMPDIR/inat"' EXIT
 CONFIG=${1:?config manquante}
 PROJECT_DIR=/usr/users/sdim/sdim_14/projet_dl
 NAS=/mounts/datasets/datasets/2026-iNaturalist

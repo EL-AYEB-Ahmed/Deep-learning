@@ -118,6 +118,8 @@ def test(config, image_dir=None, checkpoint=None):
     # Ajustement des logits par la fréquence des classes (τ réglé sur la validation par calibrate.py)
     tau = test_cfg.get("logit_adjust_tau", 0.0)
     expected_count = test_cfg.get("expected_count", EXPECTED_TEST_COUNT)
+    # Pour l'ensemble (combine.py) : garder les K meilleures classes et leurs log-probabilités par image
+    save_topk = test_cfg.get("save_topk", 0)
     img_size = config["data"]["img_size"]
 
     if not os.path.isdir(image_dir):
@@ -154,6 +156,10 @@ def test(config, image_dir=None, checkpoint=None):
     )
 
     preds = np.full(len(names), -1, dtype=np.int64)
+    if save_topk:
+        topk_idx = np.zeros((len(names), save_topk), dtype=np.int16)
+        topk_logp = np.zeros((len(names), save_topk), dtype=np.float16)
+    n_views = 2 if tta_flip else 1
     bad = []
     n_done, t_pred = 0, time.time()
     with torch.no_grad(), torch.autocast("cuda", dtype=amp_dtype, enabled=amp_dtype is not None):
@@ -165,6 +171,12 @@ def test(config, image_dir=None, checkpoint=None):
             if adjust is not None:
                 logits = logits - adjust
             preds[idx.numpy()] = logits.argmax(dim=1).cpu().numpy()
+            if save_topk:
+                # Même calcul que ensemble.py sur la validation : moyenne des vues puis log-softmax
+                logp = torch.log_softmax(logits / n_views, dim=1)
+                values, indices = logp.topk(save_topk, dim=1)
+                topk_idx[idx.numpy()] = indices.cpu().numpy().astype(np.int16)
+                topk_logp[idx.numpy()] = values.cpu().numpy().astype(np.float16)
             bad.extend(idx[~ok].tolist())
             n_done += len(idx)
             if i % 100 == 0:
@@ -184,5 +196,14 @@ def test(config, image_dir=None, checkpoint=None):
         raise RuntimeError("Soumission NON écrite : " + " ; ".join(errors))
 
     write_submission(output, ids, preds)
+    if save_topk:
+        bad_mask = np.zeros(len(names), dtype=bool)
+        bad_mask[bad] = True
+        order = np.argsort(ids)
+        topk_path = output.with_suffix(".topk.npz")
+        np.savez(str(topk_path) + ".tmp.npz", ids=np.array(ids)[order], idx=topk_idx[order],
+                 logp=topk_logp[order], bad=bad_mask[order])
+        os.replace(str(topk_path) + ".tmp.npz", topk_path)
+        logging.info(f"  Top-{save_topk} des log-probabilités pour l'ensemble : {topk_path}")
     logging.info(f"= Soumission écrite : {output} ({len(ids)} lignes, {len(set(preds.tolist()))} classes "
                  f"différentes prédites) en {(time.time() - t0) / 60:.0f} min")

@@ -130,6 +130,13 @@ def train(config):
             last_path, model, optimizer, scheduler, scaler, device
         )
         logging.info(f"= REPRISE depuis {last_path} : epoch {start_epoch}, meilleure macro-F1 {best_checkpoint.best_score:.4f}")
+    elif config.get("init_from"):
+        # Prolongation d'un run terminé (« warm restart ») : on part des POIDS d'un ancien run,
+        # avec un optimiseur et un planning de LR neufs (définis par cette config).
+        # Seulement au premier lancement : ensuite, la reprise se fait depuis last.pt comme d'habitude.
+        state = torch.load(config["init_from"], map_location=device, weights_only=True)
+        model.load_state_dict(state)
+        logging.info(f"= INITIALISATION depuis {config['init_from']} (poids seuls, optimiseur et LR neufs)")
 
     wandb_log = None
     if "wandb" in config["logging"]:

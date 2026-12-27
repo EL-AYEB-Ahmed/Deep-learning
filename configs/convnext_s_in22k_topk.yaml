@@ -1,0 +1,48 @@
+# Re-prédiction de convnext_s_in22k (identique à submission_final_tta.csv, LB 0.857) en gardant le top-20
+# des log-probabilités pour l'ensemble (combine.py). Lancer :
+# sbatch --partition=gpu_tp --time=02:00:00 --exclude='tx[04-16],dani[01-17]' slurm/predict.sbatch configs/convnext_s_in22k_topk.yaml
+seed: 42
+nepochs: 30           # 30 x 1M = 30M images vues (~5 passages sur le dataset) ; à ajuster après le smoke test
+max_hours: 46.5       # garde-fou de temps (job sbatch --time=47:00:00)
+amp: bf16             # 3090 ; passage automatique en fp16 si le GPU ne supporte pas bf16
+
+data:
+  root: /scratch/datasets/2026-iNaturalist   # contient train/ ; copie locale des nœuds sh
+  train_index: /usr/users/sdim/sdim_14/projet_dl/data/train_index.csv
+  val_split: /usr/users/sdim/sdim_14/projet_dl/splits/val_split.csv
+  classes: /usr/users/sdim/sdim_14/projet_dl/splits/classes.csv
+  img_size: 224
+  batch_size: 128
+  num_workers: 8
+  samples_per_epoch: 1000000
+  # copie de 50 % de chaque classe + toute la val sur le SSD au début du job (~35 min)
+  stage_fraction: 0.5
+
+model:
+  class: TimmModel
+  name: convnext_small.fb_in22k_ft_in1k   # tag complet obligatoire
+  pretrained: true
+  drop_path_rate: 0.1
+
+loss:
+  name: CrossEntropyLoss
+  label_smoothing: 0.0   # baseline : pas de label smoothing (une variable à la fois)
+
+optim:
+  algo: AdamW
+  lr_backbone: 1.0e-4
+  lr_head: 1.0e-3
+  weight_decay: 0.05
+  warmup_epochs: 1
+  min_lr_ratio: 0.01
+
+logging:
+  logdir: /usr/users/sdim/sdim_14/projet_dl/runs
+  run_name: convnext_s_in22k
+  log_every: 100
+
+test:
+  tta_flip: true
+  logit_adjust_tau: 0.0
+  save_topk: 20
+  output: /usr/users/sdim/sdim_14/projet_dl/runs/convnext_s_in22k/submission_tta_topk.csv

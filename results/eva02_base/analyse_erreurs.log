@@ -1,0 +1,27 @@
+21:28:13 sans TTA : macro-F1 0.8933 | accuracy 0.8928
+21:28:13 TTA flip : macro-F1 0.8949 | accuracy 0.8945
+21:28:13 Erreurs : 5765 / 54625 (10.6%) ; dont MÊME GENRE : 1453 (25.2% des erreurs)
+21:28:17 Top-5 accuracy : 0.9755 (si bien plus haute que la top-1 : le modèle hésite entre quelques espèces proches)
+21:28:17 Paires les plus confondues (vraie -> prédite : nb sur 25) :
+21:28:17   Phoca largha                     -> Phoca vitulina                   12
+21:28:17   Mytilus trossulus                -> Mytilus edulis                   11
+21:28:17   Mauritia eglantina               -> Mauritia arabica                 11
+21:28:17   Rhizophora mucronata             -> Rhizophora stylosa               9
+21:28:17   Balaenoptera borealis            -> Balaenoptera physalus            9
+21:28:17   Catostomus catostomus            -> Catostomus commersonii           9
+21:28:17   Nerita atramentosa               -> Nerita melanotragus              9
+21:28:17   Mobula birostris                 -> Mobula alfredi                   8
+21:28:17   Leucopleurus acutus              -> Delphinus delphis                8
+21:28:17   Acanthocardia echinata           -> Acanthocardia tuberculata        8
+21:28:17   Telmatoblechnum indicum          -> Telmatoblechnum serrulatum       8
+21:28:17   Mytilus planulatus               -> Mytilus edulis                   8
+21:28:17   Dendronotus frondosus            -> Dendronotus venustus             8
+21:28:17   Dreissena bugensis               -> Dreissena polymorpha             8
+21:28:17   Rhizophora mucronata             -> Rhizophora mangle                7
+21:28:17 Par taille de classe (n_train) : précision / rappel / F1 moyens
+21:28:17       0- 1200 ( 546 classes) : précision 0.952 | rappel 0.879 | F1 0.910
+21:28:17    1200- 1800 ( 556 classes) : précision 0.928 | rappel 0.881 | F1 0.901
+21:28:17    1800- 3000 ( 480 classes) : précision 0.907 | rappel 0.903 | F1 0.903
+21:28:17    3000- 6000 ( 376 classes) : précision 0.860 | rappel 0.913 | F1 0.883
+21:28:17    6000-11000 ( 227 classes) : précision 0.792 | rappel 0.917 | F1 0.846
+Fin : Sun Dec 27 09:28:20 PM CET 2026

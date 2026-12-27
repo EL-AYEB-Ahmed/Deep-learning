@@ -11,10 +11,13 @@ Validation : 25 images par espèce (54 625 images, `splits/val_split.csv`, seed 
 | 1b | idem + TTA flip + logit adjustment τ=1.8 | `configs/baseline_tta_tau.yaml` | — | 0.8572 | — | 0.798 |
 | 2 | ConvNeXt-Small ImageNet-22k | `configs/convnext_s_in22k.yaml` | 30 | 0.8698 | — | — |
 | 2b | idem + TTA flip (τ=0) | `configs/convnext_s_in22k_final_tta.yaml` | — | 0.8725 | 0.8778 | **0.857** |
-| 3 | EVA-02 Base ImageNet-22k (MIM) | `configs/eva02_base.yaml` | 20 | en cours (0.800 à l'epoch 4) | | |
-| 4 | ConvNeXt-Base ImageNet-22k | `configs/convnext_b_in22k.yaml` | 25 | en file d'attente | | |
-| 5 | EVA-02 Small | `configs/eva02_small.yaml` | 30 | en file d'attente | | |
-| 6 | ViT-B/16 ImageNet-21k | `configs/vit_b_in21k.yaml` | 20 | en file d'attente | | |
+| 3 | EVA-02 Base ImageNet-22k (MIM) | `configs/eva02_base.yaml` | 20 | 0.8935 (0.8949 TTA) | 0.8995 | — |
+| 3b | idem sans TTA (prédiction sur 2080 Ti) | `configs/eva02_base_notta.yaml` | — | 0.8933 | — | **0.8826** |
+| 3c | EVA-02 Base prolongé 20 -> 40 epochs (warm restart, batch 32 x 2) | `configs/eva02_base_ft40.yaml` | +20 | en cours (3080 sh00) | | |
+| 4 | ConvNeXt-Base ImageNet-22k | `configs/convnext_b_in22k.yaml` | 25 | en pause (priorité à 3c) | | |
+| 5 | EVA-02 Small | `configs/eva02_small.yaml` | 30 | 0.8439 (0.8456 TTA) | 0.8530 | — |
+| 6 | ViT-B/16 ImageNet-21k | `configs/vit_b_in21k.yaml` | 20 | annulé (même famille qu'EVA) | | |
+| 7 | **Ensemble EVA-02 B 0.7 + ConvNeXt-S 0.3** (poids sur la val pondérée) | `configs/ensemble_eva_convnext.yaml` | — | — | **0.9103** | **0.895** |
 
 Comparaison à epoch égale (val macro-F1) :
 
@@ -29,7 +32,8 @@ Comparaison à epoch égale (val macro-F1) :
 - `f1_per_class_best.csv` : F1 de chaque espèce pour le meilleur checkpoint.
 - `config.yaml` : config exacte du run.
 - `baseline_convnext_t/calibration.json` : réglage de τ sur la validation équilibrée.
-- `convnext_s_in22k/ensemble.json`, `analyse_erreurs.log` : validation pondérée et analyse des erreurs.
+- `convnext_s_in22k/`, `eva02_base/`, `eva02_small/` : `analyse_erreurs.log` (analyse des erreurs) ;
+  `eva02_base/ensemble.json` : validation pondérée, τ et poids de l'ensemble.
 
 ## Enseignements principaux
 1. **Pré-entraînement** : passer d'ImageNet-1k à ImageNet-22k (et Tiny -> Small) : +2,7 pts en validation, +3 pts au LB.
@@ -39,3 +43,8 @@ Comparaison à epoch égale (val macro-F1) :
    Les grosses classes ont la précision la plus faible (0.75) : le modèle les sur-prédit.
 4. **Pipeline de données** : lecture aléatoire sur disque mécanique = 75 img/s (GPU inactif 90 % du temps) ;
    copie au début du job d'une moitié du train sur le SSD local, dans l'ordre des inodes : epoch de 3 h 45 -> 24 min.
+5. **Backbone** : EVA-02 Base (ViT, MIM ImageNet-22k) dépasse ConvNeXt-S de +2,1 pts en validation et +2,6 pts au LB.
+6. **Ensemble** : EVA-02 + ConvNeXt-S (deux familles, d'accord sur 92 % des images de test) : +1,3 pt au LB sur EVA seul,
+   comme prévu par la validation pondérée (+1,1). EVA-02 Small n'apporte rien à l'ensemble (poids 0).
+7. **Écart validation pondérée -> LB** : 2,1 pts (ConvNeXt-S), ~1,7 pt (EVA, mesuré avec TTA en val et sans au LB), 1,5 pt (ensemble) : la validation pondérée classe
+   les soumissions dans le même ordre que Kaggle.

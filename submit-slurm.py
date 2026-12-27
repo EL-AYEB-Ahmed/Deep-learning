@@ -98,6 +98,7 @@ def main():
     parser.add_argument("--partition", default="gpu_prod_long")
     parser.add_argument("--time", default="47:00:00", help="durée max du job (garder max_hours de la config < time)")
     parser.add_argument("--target", choices=TARGETS, default="3090")
+    parser.add_argument("--dependency", help="ex. afterok:229631 : ne démarre qu'après la fin réussie de ce job")
     parser.add_argument("--dry-run", action="store_true", help="affiche le script sans le soumettre")
     args = parser.parse_args()
 
@@ -130,7 +131,8 @@ def main():
     job_path = PROJECT_DIR / "logs" / f"{job_name}-{stamp}.sbatch"
     job_path.write_text(job)
     print(f"Commit {commit_id[:10]}, config figée : {config_frozen.name}")
-    subprocess.run(["sbatch", str(job_path)], check=True)
+    extra = [f"--dependency={args.dependency}"] if args.dependency else []
+    subprocess.run(["sbatch", *extra, str(job_path)], check=True)
     print(f"Suivi : squeue -u $USER   |   tail -f logs/{job_name}_<JOBID>.out")
 
 

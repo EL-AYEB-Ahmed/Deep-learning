@@ -4,8 +4,10 @@
 # « continuer » : on repart de ses poids (init_from) avec un optimiseur neuf et un nouveau cosinus
 # sur 20 epochs, avec un pic de LR plus faible (3x moins) pour ne pas défaire ce qui est appris.
 # Seule différence avec eva02_base.yaml : init_from + LR plus faibles + warmup court + nouveau run_name.
-# Coût : ~20 x 82 min = ~27 h sur 3090 (un job de 47 h).
-# Lancer (après la fin d'eva02_base) : uv run --no-project submit-slurm.py configs/eva02_base_ft40.yaml
+# Coût : ~20 x 82 min = ~27 h sur 3090, ~33 h sur 3080 (un job de 47 h).
+# Batch 32 x 2 (accumulation de gradient) au lieu de 64 : même recette, mais tient sur une RTX 3080 10 Go
+# (mesuré le 2026-12-27 : batch 64 ne tient pas sur 10,6 Go, batch 32 = 6,4 Go) -> peut tourner sur sh00.
+# Lancer : uv run --no-project submit-slurm.py configs/eva02_base_ft40.yaml --target 3090-3080
 
 seed: 43              # seed différente : autre tirage des images copiées et de l'ordre des batchs
 nepochs: 20           # 20 epochs de plus (20 -> 40 au total)
@@ -21,7 +23,7 @@ data:
   img_size: 224
   mean: [0.48145466, 0.4578275, 0.40821073]   # normalisation CLIP (pretrained_cfg d'EVA-02)
   std: [0.26862954, 0.26130258, 0.27577711]
-  batch_size: 64
+  batch_size: 32       # x grad_accum_steps 2 = 64 images par mise à jour des poids
   num_workers: 8
   samples_per_epoch: 1000000
   stage_fraction: 0.5
@@ -44,6 +46,7 @@ optim:
   lr_head: 3.0e-4
   weight_decay: 0.05
   layer_decay: 0.8
+  grad_accum_steps: 2
   warmup_epochs: 0.5    # la tête est déjà apprise : warmup court
   min_lr_ratio: 0.01
 

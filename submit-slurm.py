@@ -35,6 +35,9 @@ TARGETS = {
     # (sh00 3080, sh01–sh09 3090, tx00–tx03 2080 Ti en gpu_inter).
     # Exclus : sh10–sh16 (GTX 1080 Ti, Pascal) -> « no kernel image is available » avec torch 2.15.
     "any-scratch": "sh[10-22],tx[04-16],dani[01-17]",
+    # entraînement long sur la première carte libre parmi 3090 (sh01–09) et 3080 10 Go (sh00) :
+    # la config doit tenir en 10 Go (ex. batch 32 + grad_accum_steps)
+    "3090-3080": "sh[10-22],tx[00-16],dani[01-17]",
 }
 
 

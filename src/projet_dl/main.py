@@ -12,6 +12,7 @@ reprend automatiquement depuis last.pt s'il existe.
 # Standard imports
 import csv
 import logging
+import math
 import os
 import pathlib
 import sys
@@ -118,7 +119,10 @@ def train(config):
     # Loss, optimiseur, scheduler
     f_loss = optim.get_loss(config["loss"])
     optimizer = optim.get_optimizer(config["optim"], model)
-    scheduler = optim.get_scheduler(config["optim"], optimizer, len(train_loader), config["nepochs"])
+    # Accumulation de gradient (optionnelle) : le planning du LR compte les mises à jour des poids, pas les batchs
+    accum_steps = config["optim"].get("grad_accum_steps", 1)
+    steps_per_epoch = math.ceil(len(train_loader) / accum_steps)
+    scheduler = optim.get_scheduler(config["optim"], optimizer, steps_per_epoch, config["nepochs"])
     scaler = torch.amp.GradScaler("cuda") if amp_dtype == torch.float16 else None
 
     # Reprise automatique
@@ -161,7 +165,7 @@ def train(config):
         logging.info(f"--- Epoch {epoch}/{config['nepochs'] - 1}")
         train_loss, train_img_s = utils.train_one_epoch(
             model, train_loader, f_loss, optimizer, scheduler, scaler, device, amp_dtype,
-            log_every=config["logging"].get("log_every", 100),
+            log_every=config["logging"].get("log_every", 100), accum_steps=accum_steps,
         )
         val = utils.evaluate(model, valid_loader, f_loss, device, amp_dtype, num_classes)
 

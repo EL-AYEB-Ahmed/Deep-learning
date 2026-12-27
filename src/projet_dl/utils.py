@@ -121,15 +121,20 @@ def load_checkpoint(path, model, optimizer, scheduler, scaler, device):
     return ckpt["epoch"] + 1, ckpt["best_score"]
 
 
-def train_one_epoch(model, loader, f_loss, optimizer, scheduler, scaler, device, amp_dtype, log_every=100):
+def train_one_epoch(model, loader, f_loss, optimizer, scheduler, scaler, device, amp_dtype, log_every=100,
+                    accum_steps=1):
     """
     Une epoch d'entraînement. Le LR est mis à jour à chaque itération (scheduler.step()).
     Affiche toutes les `log_every` itérations : loss, LR, débit (images/s) et la part du temps
     passée à ATTENDRE les données. Si cette part est grande (> 30 %), le GPU attend le
     dataloader : le goulot est le disque ou le décodage, pas le modèle.
+    accum_steps > 1 (« accumulation de gradient ») : on additionne les gradients de accum_steps batchs avant
+    chaque mise à jour des poids. Batch 32 x 2 ≈ batch 64, avec la mémoire d'un batch de 32
+    (pour faire tenir EVA-02 Base sur une RTX 3080 10 Go). Le LR suit les MISES À JOUR, pas les batchs.
     Retourne (loss moyenne, débit moyen en images/s).
     """
     model.train()
+    optimizer.zero_grad(set_to_none=True)
 
     total_loss, num_samples = 0.0, 0
     window_samples, window_data_time = 0, 0.0
@@ -145,15 +150,20 @@ def train_one_epoch(model, loader, f_loss, optimizer, scheduler, scaler, device,
             outputs = model(inputs)
             loss = f_loss(outputs, targets)
 
-        optimizer.zero_grad(set_to_none=True)
+        # Loss divisée par accum_steps : la somme des gradients accumulés = gradient moyen du grand batch
+        scaled = loss / accum_steps
         if scaler is not None:  # fp16 : mise à l'échelle de la loss pour éviter les gradients nuls
-            scaler.scale(loss).backward()
-            scaler.step(optimizer)
-            scaler.update()
+            scaler.scale(scaled).backward()
         else:
-            loss.backward()
-            optimizer.step()
-        scheduler.step()
+            scaled.backward()
+        if (i + 1) % accum_steps == 0 or (i + 1) == len(loader):  # mise à jour (et à la fin de l'epoch)
+            if scaler is not None:
+                scaler.step(optimizer)
+                scaler.update()
+            else:
+                optimizer.step()
+            optimizer.zero_grad(set_to_none=True)
+            scheduler.step()
 
         batch_size = inputs.shape[0]
         total_loss += batch_size * loss.item()  # .item() synchronise le GPU : les temps mesurés sont réels

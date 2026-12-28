@@ -296,11 +296,11 @@ divise par deux le temps de prédiction.
 \paragraph{La taille compte.} La version réduite, EVA-02 Small (quatre fois moins de paramètres), plafonne à 0{,}844 après
 30 epochs, au niveau de la baseline. Nous avons arrêté là les petits modèles.
 
-\begin{figure}[h]
+\begin{figure}[!htbp]
 \centering
 \begin{tikzpicture}
 \begin{axis}[
-  width=\linewidth, height=9.5cm,
+  width=\linewidth, height=8cm,
   xlabel={Epoch (1 million d'images)}, ylabel={Macro-F1 de validation},
   ymin=0.5, ymax=0.92, xmin=0, xmax=40, xtick distance=5, ytick distance=0.05,
   grid=major, grid style={gray!25},
@@ -315,14 +315,14 @@ divise par deux le temps de prédiction.
 \addlegendentry{EVA-02 Small}
 \addplot[thick, red, mark=*, mark size=1pt] table[x=epoch, y=val_macro_f1, col sep=comma] {donnees/eva02_base.csv};
 \addlegendentry{EVA-02 Base}
-\addplot[thick, red!60, dashed, mark=*, mark size=1pt] table[x expr=\thisrow{epoch}+20, y=val_macro_f1, col sep=comma] {donnees/eva02_base_ft40.csv};
+\addplot[very thick, magenta, mark=triangle*, mark size=1.5pt] table[x expr=\thisrow{epoch}+20, y=val_macro_f1, col sep=comma] {donnees/eva02_base_ft40.csv};
 \addlegendentry{EVA-02 Base prolongé}
 \addplot[thick, green!50!black, mark=square*, mark size=1pt] table[x=epoch, y=val_macro_f1, col sep=comma] {donnees/vit_b_clip.csv};
 \addlegendentry{ViT-B CLIP (nuit)}
 \end{axis}
 \end{tikzpicture}
 \caption{Macro-F1 de validation au fil des epochs. EVA-02 Base progresse encore à la fin de son planning ; sa
-prolongation (pointillés, à partir de l'epoch 21) redescend d'abord, quand le taux d'apprentissage remonte, puis repart à
+prolongation (en magenta, à partir de l'epoch 21) redescend d'abord, quand le taux d'apprentissage remonte, puis repart à
 la hausse. Le modèle CLIP reste nettement sous EVA-02 à chaque epoch.}
 \label{fig:courbes}
 \end{figure}

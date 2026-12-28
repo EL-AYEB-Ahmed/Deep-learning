@@ -65,24 +65,38 @@ def select_train(paths, labels, fraction, seed):
     return keep
 
 
-def copy_sorted(src_train, dst_train, rel_paths, inode_of, log_every=100_000):
+def copy_sorted(src_train, dst_train, rel_paths, inode_of, log_every=100_000, threads=1):
+    """
+    Copie dans l'ordre des inodes. threads=1 pour le disque mécanique local (/scratch : la tête de lecture avance
+    dans l'ordre, ~2350 fichiers/s ; plusieurs threads la font sauter et ralentissent). Pour le NAS (stockage réseau),
+    chaque fichier coûte un aller-retour réseau : ~150 fichiers/s avec un thread, ~1180 avec 8 (bench_io) -> threads > 1.
+    """
+    from concurrent.futures import ThreadPoolExecutor
+
     order = sorted(range(len(rel_paths)), key=lambda i: inode_of[rel_paths[i]])
-    made = set()
+    for d in sorted({os.path.dirname(p) for p in rel_paths}):
+        os.makedirs(os.path.join(dst_train, d), exist_ok=True)
     t0 = time.time()
     nbytes = 0
-    for n, i in enumerate(order, 1):
+
+    def copy_one(i):
         p = rel_paths[i]
-        d = os.path.dirname(p)
-        if d not in made:
-            os.makedirs(os.path.join(dst_train, d), exist_ok=True)
-            made.add(d)
         src = os.path.join(src_train, p)
         shutil.copyfile(src, os.path.join(dst_train, p))
-        nbytes += os.path.getsize(src)
-        if n % log_every == 0 or n == len(order):
-            rate = n / (time.time() - t0)
-            logging.info(f"  copie {n}/{len(order)} | {rate:.0f} fichiers/s | {nbytes / 1e9:.1f} Go | "
-                         f"reste ~{(len(order) - n) / rate / 60:.0f} min")
+        return os.path.getsize(src)
+
+    with ThreadPoolExecutor(max_workers=threads) as pool:
+        # map garde l'ordre de soumission ; par paquets pour ne pas créer 3 millions de tâches d'un coup
+        chunk = 20_000
+        n = 0
+        for start in range(0, len(order), chunk):
+            for size in pool.map(copy_one, order[start:start + chunk]):
+                nbytes += size
+                n += 1
+                if n % log_every == 0 or n == len(order):
+                    rate = n / (time.time() - t0)
+                    logging.info(f"  copie {n}/{len(order)} | {rate:.0f} fichiers/s | {nbytes / 1e9:.1f} Go | "
+                                 f"reste ~{(len(order) - n) / rate / 60:.0f} min")
     return len(order) / (time.time() - t0)
 
 
@@ -139,7 +153,10 @@ def stage(data_config, fraction, seed, max_classes=None):
     logging.info(f"  inodes de {len(inode_of)} fichiers listés en {time.time() - t_list:.0f} s")
 
     # Train et val copiés ensemble, dans l'ordre des inodes (un seul passage sur le disque)
-    rate = copy_sorted(src_train, dst_train, sel_train + sel_val, inode_of)
+    # Disque local (/scratch) : 1 thread ; stockage réseau (NAS) : 16 threads (voir copy_sorted)
+    threads = 1 if os.path.realpath(src_train).startswith("/scratch") else 16
+    logging.info(f"  copie avec {threads} thread(s)")
+    rate = copy_sorted(src_train, dst_train, sel_train + sel_val, inode_of, threads=threads)
 
     with open(dst_index, "w", newline="") as f:
         writer = csv.writer(f)

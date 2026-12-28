@@ -1,0 +1,11 @@
+{
+  "modeles": [
+    "eva02_base",
+    "convnext_s_in22k"
+  ],
+  "poids_ensemble": {
+    "eva02_base": 0.7000000000000001,
+    "convnext_s_in22k": 0.30000000000000004
+  },
+  "val_ponderee": 0.9121
+}

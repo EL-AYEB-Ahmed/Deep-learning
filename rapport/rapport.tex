@@ -20,7 +20,7 @@
 \title{Challenge iNaturalist (espèces marines) -- 3MD4040\\[4pt]
 \large Démarche expérimentale : comment nous sommes passés de 0{,}827 à 0{,}895}
 \author{Ahmed El Ayeb}
-\date{28 décembre 2026}
+\date{28 décembre 2026 (mis à jour en fin de journée)}
 
 \begin{document}
 \maketitle
@@ -302,7 +302,7 @@ divise par deux le temps de prédiction.
 \begin{axis}[
   width=0.85\textwidth, height=6.4cm,
   xlabel={Epoch (1 million d'images)}, ylabel={Macro-F1 de validation},
-  ymin=0.5, ymax=0.92, xmin=0, xmax=29,
+  ymin=0.5, ymax=0.92, xmin=0, xmax=40,
   grid=major, grid style={gray!25},
   legend pos=south east, legend cell align=left, legend style={font=\small},
 ]
@@ -314,9 +314,15 @@ divise par deux le temps de prédiction.
 \addlegendentry{EVA-02 Base}
 \addplot[thick, orange, dashed] table[x=epoch, y=val_macro_f1, col sep=comma] {donnees/eva02_small.csv};
 \addlegendentry{EVA-02 Small}
+\addplot[thick, green!50!black, mark=square*, mark size=1.2pt] table[x=epoch, y=val_macro_f1, col sep=comma] {donnees/vit_b_clip.csv};
+\addlegendentry{ViT-B CLIP (test de nuit)}
+\addplot[thick, red!60, dashed, mark=*, mark size=1pt] table[x expr=\thisrow{epoch}+20, y=val_macro_f1, col sep=comma] {donnees/eva02_base_ft40.csv};
+\addlegendentry{EVA-02 Base prolongé (epochs 21 à 40)}
 \end{axis}
 \end{tikzpicture}
-\caption{Macro-F1 de validation au fil des epochs. EVA-02 Base progresse encore à la fin de son planning.}
+\caption{Macro-F1 de validation au fil des epochs. EVA-02 Base progresse encore à la fin de son planning ; sa
+prolongation (pointillés, à partir de l'epoch 21) redescend d'abord, quand le taux d'apprentissage remonte, puis repart à
+la hausse. Le modèle CLIP reste nettement sous EVA-02 à chaque epoch.}
 \label{fig:courbes}
 \end{figure}
 
@@ -359,6 +365,11 @@ donc ajouté l'\emph{accumulation de gradient} : on additionne les gradients de 
 ce qui équivaut à un batch de 64 avec la mémoire d'un batch de 32. Un test l'a vérifié (mêmes poids à $3\cdot10^{-8}$ près).
 La prolongation tourne ainsi sur la 3080, environ 20\,\% plus lentement, mais avec un jour et demi d'avance.
 
+\paragraph{Premiers résultats.} Comme attendu avec un taux d'apprentissage qui remonte, la première epoch redescend à
+0{,}872 (contre 0{,}894 à la fin du premier entraînement) : le modèle est « secoué » avant de converger plus bas. Il
+remonte ensuite d'environ 0{,}2 à 0{,}3 point par epoch (0{,}887 après 9 epochs sur 20). Il n'a pas encore dépassé le premier
+entraînement ; la réponse viendra dans les dernières epochs, quand le taux d'apprentissage sera redevenu faible.
+
 \section{Étape 10 : un pré-entraînement vraiment différent, CLIP}
 \label{sec:clip}
 
@@ -390,10 +401,66 @@ plus rapide : à temps de calcul égal, il voit presque deux fois plus d'images.
 raccourci évident, et sa recette (copiée d'EVA-02) n'est peut-être pas la meilleure pour lui ; les fine-tunings de CLIP
 utilisent souvent un taux d'apprentissage plus faible.
 
-\paragraph{Un test plus long, sans gaspiller de 3090.} Nous avons lancé le vrai entraînement CLIP pour une nuit, sur une
-carte de nuit, avec les images copiées depuis le stockage réseau (environ 45 minutes). Il s'arrête proprement au bout de
-9\,h\,30, et ses premières epochs se comparent directement à celles d'EVA-02, au même stade du même planning. S'il est au
-niveau, il reprend sur une 3090 là où il s'est arrêté, sans rien perdre ; sinon, nous l'arrêtons.
+\paragraph{Un test plus long, sans gaspiller de 3090.} Nous avons ensuite lancé le vrai entraînement CLIP pour une nuit,
+sur une carte de nuit, avec les images copiées depuis le stockage réseau. Un premier essai copiait à 147 fichiers/s
+seulement : la copie lisait un fichier à la fois, ce qui convient au disque local mais pas au stockage réseau, où chaque
+fichier coûte un aller-retour. Avec 16 lectures en parallèle, la copie est passée à environ 400--550 fichiers/s. Le job
+s'est arrêté proprement après 5 epochs, comparables directement à celles d'EVA-02 au même stade du même planning :
+
+\begin{table}[h]
+\centering
+\begin{tabular}{lccccc}
+\toprule
+Epoch & 1 & 2 & 3 & 4 & 5 \\
+\midrule
+EVA-02 Base (ImageNet-22k) & \textbf{0{,}664} & \textbf{0{,}738} & \textbf{0{,}766} & \textbf{0{,}785} & \textbf{0{,}800} \\
+ConvNeXt-Small (ImageNet-22k) & 0{,}630 & 0{,}701 & 0{,}724 & 0{,}745 & 0{,}757 \\
+ViT-B/16 CLIP (LAION-2B) & 0{,}605 & 0{,}677 & 0{,}706 & 0{,}724 & 0{,}738 \\
+ConvNeXt-Tiny (ImageNet-1k) & 0{,}567 & 0{,}652 & 0{,}680 & 0{,}700 & 0{,}717 \\
+\bottomrule
+\end{tabular}
+\caption{Les cinq premières epochs, à recette et planning identiques : CLIP reste 6 points sous EVA-02.}
+\label{tab:clip}
+\end{table}
+
+\paragraph{Décision.} Avec cette recette, CLIP est 6 points sous EVA-02 à chaque epoch, et même sous ConvNeXt-Small.
+Nous avons arrêté là, sans lui donner de 3090. Notre explication, non vérifiée : les modèles CLIP se fine-tunent
+généralement avec un taux d'apprentissage plus faible et une décroissance par couche plus forte ; la recette d'EVA-02 ne
+leur convient pas. Tester d'autres réglages aurait coûté plusieurs nuits pour un pari incertain ; nous avons préféré des
+pistes plus sûres.
+
+\lecon{un pré-entraînement plus gros n'est pas automatiquement meilleur : la recette doit lui correspondre. Le test
+court a évité de bloquer une 3090 pendant 20\,h.}
+
+\section{Étape 11 : mieux présenter l'image au moment du test}
+
+\paragraph{Hypothèse.} Toutes les images font $240 \times 180$. Notre évaluation agrandit le petit côté à 224 puis découpe un
+carré central : 25\,\% de l'image n'est jamais regardé. Les animaux ne sont pas toujours au centre.
+
+\paragraph{Test, sans réentraîner.} Trois façons de présenter l'image ont été comparées sur toute la validation, avec et sans
+miroir : le carré central (actuel), l'image entière écrasée en carré, et trois carrés le long du grand côté (gauche,
+centre, droite) dont on moyenne les scores.
+
+\begin{table}[h]
+\centering
+\begin{tabular}{lccc}
+\toprule
+Validation pondérée (proche du test) & Carré central & Image entière & \textbf{3 carrés} \\
+\midrule
+EVA-02 Base & 0{,}900 & 0{,}889 & \textbf{0{,}905} \\
+ConvNeXt-Small & 0{,}878 & 0{,}864 & \textbf{0{,}881} \\
+Ensemble 0{,}7 / 0{,}3 & 0{,}910 & -- & \textbf{0{,}912} \\
+\bottomrule
+\end{tabular}
+\caption{Présentation de l'image au test (avec miroir).}
+\label{tab:crops}
+\end{table}
+
+\paragraph{Résultat.} Les trois carrés gagnent 0{,}5 point pour EVA-02 et 0{,}3 pour ConvNeXt-Small ; l'image entière en perd
+plus d'un (la déformation coûte plus que ce que la vue complète apporte). Sur l'ensemble, le gain n'est que de 0{,}2 point :
+combiner deux modèles corrigeait déjà une partie de ces erreurs. Comme la prédiction coûte trois fois plus de calcul, elle
+tourne la nuit sur des cartes moins demandées, en lisant le test directement sur le stockage réseau. Avant d'y consacrer une
+nuit, la chaîne a été vérifiée sur un dossier de 3\,075 images.
 
 \section{Ce qui n'a pas marché ou que nous avons écarté}
 
@@ -412,6 +479,8 @@ EVA-02 Small & plafonne à 0{,}844, poids nul dans l'ensemble & 17\,h de 3080 \\
 ViT-B ImageNet-21k & même famille qu'EVA-02, n'apporterait rien à l'ensemble & annulé avant de tourner \\
 ConvNeXt-Base 22k & proche de ConvNeXt-Small ; place donnée à CLIP & annulé avant de tourner \\
 TTA miroir pour EVA-02 & +0{,}1 point pour deux fois plus de calcul & une analyse de validation \\
+ViT-B CLIP (LAION-2B) & 6 points sous EVA-02 à chaque epoch, avec la même recette & un mini-duel + une nuit \\
+Image entière au test & $-1$ à $-1{,}4$ point (déformation) & une analyse de validation \\
 \bottomrule
 \end{tabularx}
 \caption{Pistes abandonnées. La plupart ont été écartées par un test court, avant de coûter un long entraînement.}
@@ -436,10 +505,13 @@ ConvNeXt-Small + TTA, 30 epochs & ImageNet-22k & 0{,}873 & 0{,}878 & 0{,}857 \\
 EVA-02 Small, 30 epochs & ImageNet-22k (MIM) & 0{,}844 & 0{,}853 & -- \\
 EVA-02 Base, 20 epochs & ImageNet-22k (MIM) & 0{,}894 & 0{,}900 & 0{,}883 \\
 \midrule
-\textbf{Ensemble EVA-02 B (0{,}7) + ConvNeXt-S (0{,}3)} & & -- & \textbf{0{,}910} & \textbf{0{,}895} \\
+ViT-B/16 CLIP, 5 epochs (arrêté) & LAION-2B & 0{,}738 & -- & -- \\
 \midrule
-EVA-02 Base prolongé à 40 epochs & & \multicolumn{3}{c}{en cours (RTX 3080)} \\
-ViT-B/16 CLIP & LAION-2B & \multicolumn{3}{c}{en cours (test de nuit, puis 3090)} \\
+\textbf{Ensemble EVA-02 B (0{,}7) + ConvNeXt-S (0{,}3)} & & -- & \textbf{0{,}910} & \textbf{0{,}895} \\
+\quad en 3 carrés au test & & -- & 0{,}912 & en cours \\
+\midrule
+EVA-02 Base prolongé à 40 epochs & & \multicolumn{3}{c}{en cours (RTX 3080), 0{,}887 après 9 epochs} \\
+ConvNeXt-Base, 25 epochs & ImageNet-22k & \multicolumn{3}{c}{en file d'attente (RTX 3090)} \\
 \bottomrule
 \end{tabular}
 \caption{Tous les résultats, sur la même validation (25 images par espèce).}
@@ -448,9 +520,10 @@ ViT-B/16 CLIP & LAION-2B & \multicolumn{3}{c}{en cours (test de nuit, puis 3090)
 
 Le challenge se termine le 9 janvier. Les prochaines étapes :
 \begin{enumerate}
-  \item intégrer EVA-02 prolongé et, s'il est au niveau, le modèle CLIP dans l'ensemble, avec des poids réglés sur la
-  validation pondérée ;
-  \item tester une évaluation sans recadrage (image entière, ou résolution un peu plus grande), sans réentraîner ;
+  \item soumettre l'ensemble prédit en trois carrés ;
+  \item à la fin de la prolongation d'EVA-02 (29 décembre), l'ajouter à l'ensemble si elle dépasse le premier entraînement,
+  avec des poids réglés sur la validation pondérée ;
+  \item entraîner ConvNeXt-Base (ImageNet-22k), un partenaire convolutif plus fort que ConvNeXt-Small pour l'ensemble ;
   \item choisir les soumissions finales sur la validation pondérée plutôt que sur le seul score public, pour limiter le
   risque de sur-ajustement au leaderboard.
 \end{enumerate}
@@ -464,6 +537,8 @@ Le challenge se termine le 9 janvier. Les prochaines étapes :
   \item Soumission d'un modèle : \texttt{sbatch slurm/predict.sbatch configs/<config\_de\_soumission>.yaml}.
   \item Validation pondérée et poids d'un ensemble : \texttt{python -m projet\_dl.ensemble runs/<run1> runs/<run2>}.
   \item Soumission d'ensemble : \texttt{python -m projet\_dl.combine configs/ensemble\_eva\_convnext.yaml}.
+  \item Variantes de présentation de l'image : \texttt{python -m projet\_dl.eval\_modes configs/eva02\_base.yaml} ;
+  prédiction en trois carrés : \texttt{test.eval\_mode: 3crops} dans la config de soumission.
 \end{itemize}
 Les métriques de chaque epoch, les F1 par espèce, les analyses d'erreurs et les configs exactes sont dans le dossier
 \texttt{results/} du dépôt.

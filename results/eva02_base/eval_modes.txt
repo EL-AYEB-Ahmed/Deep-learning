@@ -1,0 +1,6 @@
+variante          sans miroir  avec miroir   avec miroir, pondérée (≈ test)
+centre                 0.8934       0.8950                           0.8996
+entier                 0.8811       0.8837                           0.8892
+3crops                 0.8994       0.8997                           0.9049
+entier+centre          0.8940       0.8947                           0.9000
+entier+3crops          0.8953       0.8961                           0.9017

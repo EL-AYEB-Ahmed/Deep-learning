@@ -1,0 +1,46 @@
+amp: bf16
+data:
+  batch_size: 32
+  classes: /usr/users/sdim/sdim_14/projet_dl/splits/classes.csv
+  img_size: 224
+  mean:
+  - 0.48145466
+  - 0.4578275
+  - 0.40821073
+  num_workers: 8
+  root: /scratch/datasets/2026-iNaturalist
+  samples_per_epoch: 1000000
+  stage_fraction: 0.5
+  std:
+  - 0.26862954
+  - 0.26130258
+  - 0.27577711
+  train_index: /usr/users/sdim/sdim_14/projet_dl/data/train_index.csv
+  val_split: /usr/users/sdim/sdim_14/projet_dl/splits/val_split.csv
+init_from: /usr/users/sdim/sdim_14/projet_dl/runs/eva02_base/best_model.pt
+logging:
+  log_every: 200
+  logdir: /usr/users/sdim/sdim_14/projet_dl/runs
+  run_name: eva02_base_ft40
+loss:
+  label_smoothing: 0.1
+  name: CrossEntropyLoss
+max_hours: 46.5
+model:
+  class: TimmModel
+  drop_path_rate: 0.1
+  kwargs:
+    img_size: 224
+  name: eva02_base_patch14_448.mim_in22k_ft_in22k_in1k
+  pretrained: false
+nepochs: 20
+optim:
+  algo: AdamW
+  grad_accum_steps: 2
+  layer_decay: 0.8
+  lr_backbone: 3.0e-05
+  lr_head: 0.0003
+  min_lr_ratio: 0.01
+  warmup_epochs: 0.5
+  weight_decay: 0.05
+seed: 43

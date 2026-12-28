@@ -13,7 +13,7 @@ Validation : 25 images par espèce (54 625 images, `splits/val_split.csv`, seed 
 | 2b | idem + TTA flip (τ=0) | `configs/convnext_s_in22k_final_tta.yaml` | — | 0.8725 | 0.8778 | **0.857** |
 | 3 | EVA-02 Base ImageNet-22k (MIM) | `configs/eva02_base.yaml` | 20 | 0.8935 (0.8949 TTA) | 0.8995 | — |
 | 3b | idem sans TTA (prédiction sur 2080 Ti) | `configs/eva02_base_notta.yaml` | — | 0.8933 | — | **0.8826** |
-| 3c | EVA-02 Base prolongé 20 -> 40 epochs (warm restart, batch 32 x 2) | `configs/eva02_base_ft40.yaml` | +20 | en cours (3080) : 0.8723 -> 0.8867 après 9 epochs | | |
+| 3c | EVA-02 Base prolongé 20 -> 40 epochs (warm restart, batch 32 x 2) | `configs/eva02_base_ft40.yaml` | +20 | en cours (3080) : 0.8723 -> 0.8980 après 13 epochs (> 0.8935) | | |
 | 4 | ConvNeXt-Base ImageNet-22k | `configs/convnext_b_in22k.yaml` | 25 | en file (3090) | | |
 | 5 | EVA-02 Small | `configs/eva02_small.yaml` | 30 | 0.8439 (0.8456 TTA) | 0.8530 | — |
 | 6 | ViT-B/16 ImageNet-21k | `configs/vit_b_in21k.yaml` | 20 | annulé (même famille qu'EVA) | | |
@@ -24,7 +24,7 @@ Validation : 25 images par espèce (54 625 images, `splits/val_split.csv`, seed 
 | 9a | Présentation au test : 3 carrés (gauche/centre/droite), EVA-02 B | `configs/eva02_base_3crops.yaml` | — | 0.8997 (TTA) | **0.9049** (centre : 0.8996) | |
 | 9b | idem ConvNeXt-S | `configs/convnext_s_in22k_3crops.yaml` | — | 0.8750 (TTA) | 0.8812 (centre : 0.8780) | |
 | 9c | Image entière écrasée en carré (EVA / ConvNeXt-S) | `src/projet_dl/eval_modes.py` | — | 0.8837 / 0.8577 | 0.8892 / 0.8642 | abandonné |
-| 10 | **Ensemble 0.7/0.3 en 3 carrés** | `configs/ensemble_3crops.yaml` | — | — | **0.9121** | en cours |
+| 10 | **Ensemble 0.7/0.3 en 3 carrés** | `configs/ensemble_3crops.yaml` | — | — | **0.9121** | **0.8973** |
 
 Comparaison à epoch égale (val macro-F1) :
 

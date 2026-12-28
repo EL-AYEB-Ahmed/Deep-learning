@@ -18,9 +18,9 @@
 \newcommand{\lecon}[1]{\par\smallskip\noindent\fbox{\parbox{0.97\linewidth}{\textbf{Ce que nous en retenons.} #1}}\par\smallskip}
 
 \title{Challenge iNaturalist (espèces marines) -- 3MD4040\\[4pt]
-\large Démarche expérimentale : comment nous sommes passés de 0{,}827 à 0{,}895}
+\large Démarche expérimentale : comment nous sommes passés de 0{,}827 à 0{,}897}
 \author{Ahmed El Ayeb}
-\date{28 décembre 2026 (mis à jour en fin de journée)}
+\date{29 décembre 2026}
 
 \begin{document}
 \maketitle
@@ -30,7 +30,8 @@ Ce rapport raconte la façon dont nous avons abordé le challenge Kaggle du cour
 2185 espèces marines, avec la macro-F1 comme métrique. Plutôt qu'une liste de résultats, il décrit le chemin suivi :
 les hypothèses que nous avons faites, les tests, souvent très courts, qui ont servi à les vérifier, ce qui a marché, ce
 qui a échoué, et ce que chaque étape nous a appris. Le score public est passé de \textbf{0{,}827} (baseline) à
-\textbf{0{,}857} (meilleur pré-entraînement), \textbf{0{,}883} (EVA-02) puis \textbf{0{,}895} (ensemble de deux modèles).
+\textbf{0{,}857} (meilleur pré-entraînement), \textbf{0{,}883} (EVA-02), \textbf{0{,}895} (ensemble de deux modèles)
+puis \textbf{0{,}897} (ensemble qui regarde chaque image en trois carrés).
 Deux enseignements reviennent tout au long du travail : le choix du pré-entraînement pèse plus que tous les réglages
 fins, et une validation qui ressemble vraiment au test est indispensable pour prendre de bonnes décisions.
 \end{abstract}
@@ -39,15 +40,15 @@ fins, et une validation qui ressemble vraiment au test est indispensable pour pr
 \centering
 \begin{tikzpicture}
 \begin{axis}[
-  width=0.92\textwidth, height=5.4cm, ybar, bar width=18pt,
-  ymin=0.78, ymax=0.91, ylabel={Score public (macro-F1)},
-  symbolic x coords={Baseline, Tau, ConvNeXtS, EVA, Ensemble},
-  xticklabels={{ConvNeXt-T\\ImageNet-1k}, {+ ajustement\\$\tau=1{,}8$}, {ConvNeXt-S\\ImageNet-22k}, {EVA-02 Base\\ImageNet-22k}, {Ensemble\\EVA + ConvNeXt}},
+  height=5.4cm, ybar, bar width=16pt,
+  ymin=0.78, ymax=0.91, width=\textwidth, ylabel={Score public (macro-F1)},
+  symbolic x coords={Baseline, Tau, ConvNeXtS, EVA, Ensemble, Crops},
+  xticklabels={{ConvNeXt-T\\ImageNet-1k}, {+ ajustement\\$\tau=1{,}8$}, {ConvNeXt-S\\ImageNet-22k}, {EVA-02 Base\\ImageNet-22k}, {Ensemble\\EVA + ConvNeXt}, {Ensemble\\en 3 carrés}},
   xtick=data, x tick label style={align=center, font=\small},
   nodes near coords, nodes near coords style={font=\small, /pgf/number format/fixed, /pgf/number format/precision=3},
-  grid=major, grid style={gray!20}, enlarge x limits=0.13,
+  grid=major, grid style={gray!20}, enlarge x limits=0.1,
 ]
-\addplot[fill=blue!35, draw=blue!70] coordinates {(Baseline,0.827) (Tau,0.798) (ConvNeXtS,0.857) (EVA,0.8826) (Ensemble,0.895)};
+\addplot[fill=blue!35, draw=blue!70] coordinates {(Baseline,0.827) (Tau,0.798) (ConvNeXtS,0.857) (EVA,0.8826) (Ensemble,0.895) (Crops,0.8973)};
 \end{axis}
 \end{tikzpicture}
 \caption{Évolution de notre score sur le leaderboard public. La seule baisse vient d'une « fausse bonne idée »
@@ -327,7 +328,7 @@ divise par deux le temps de prédiction.
   width=\linewidth, height=6cm,
   title={(b) EVA-02 Base : entraînement initial puis prolongation (zoom)},
   xlabel={Epoch (1 million d'images)}, ylabel={Macro-F1 de validation},
-  ymin=0.80, ymax=0.90, xmin=0, xmax=40, xtick distance=5, ytick distance=0.02,
+  ymin=0.80, ymax=0.91, xmin=0, xmax=40, xtick distance=5, ytick distance=0.02,
   yticklabel style={/pgf/number format/fixed, /pgf/number format/precision=2},
   grid=major, grid style={gray!25},
   legend pos=south east, legend style={font=\footnotesize}, legend cell align=left,
@@ -337,7 +338,7 @@ divise par deux le temps de prédiction.
 \addplot[thick, magenta, densely dotted, forget plot] coordinates {(19,0.8935) (20,0.8723)};
 \addplot[thick, magenta, mark=triangle*, mark size=1.6pt] table[x expr=\thisrow{epoch}+20, y=val_macro_f1, col sep=comma] {donnees/eva02_base_ft40.csv};
 \addlegendentry{Prolongation (epochs 21 à 40, en cours)}
-\draw[gray, dashed] (axis cs:20,0.80) -- (axis cs:20,0.90);
+\draw[gray, dashed] (axis cs:20,0.80) -- (axis cs:20,0.91);
 \end{axis}
 \end{tikzpicture}
 \caption{Macro-F1 de validation au fil des epochs. (a) EVA-02 Base domine dès la première epoch ; le modèle CLIP
@@ -388,8 +389,9 @@ La prolongation tourne ainsi sur la 3080, environ 20\,\% plus lentement, mais av
 
 \paragraph{Premiers résultats.} Comme attendu avec un taux d'apprentissage qui remonte, la première epoch redescend à
 0{,}872 (contre 0{,}894 à la fin du premier entraînement) : le modèle est « secoué » avant de converger plus bas. Il
-remonte ensuite d'environ 0{,}2 à 0{,}3 point par epoch (0{,}887 après 9 epochs sur 20). Il n'a pas encore dépassé le premier
-entraînement ; la réponse viendra dans les dernières epochs, quand le taux d'apprentissage sera redevenu faible.
+remonte ensuite d'environ 0{,}2 à 0{,}4 point par epoch et \textbf{dépasse le premier entraînement à la 12\textsuperscript{e} epoch}
+(0{,}8965, puis 0{,}898 après 13 epochs sur 20, contre 0{,}8935). L'hypothèse du sous-entraînement est confirmée : il
+reste 7 epochs, pendant lesquelles le taux d'apprentissage redescend, donc la marge de progression continue.
 
 \section{Étape 10 : un pré-entraînement vraiment différent, CLIP}
 \label{sec:clip}
@@ -479,7 +481,9 @@ Ensemble 0{,}7 / 0{,}3 & 0{,}910 & -- & \textbf{0{,}912} \\
 
 \paragraph{Résultat.} Les trois carrés gagnent 0{,}5 point pour EVA-02 et 0{,}3 pour ConvNeXt-Small ; l'image entière en perd
 plus d'un (la déformation coûte plus que ce que la vue complète apporte). Sur l'ensemble, le gain n'est que de 0{,}2 point :
-combiner deux modèles corrigeait déjà une partie de ces erreurs. Comme la prédiction coûte trois fois plus de calcul, elle
+combiner deux modèles corrigeait déjà une partie de ces erreurs. Sur le leaderboard public, l'ensemble en trois carrés
+obtient \textbf{0{,}8973} contre 0{,}895 : exactement le gain prévu par la validation pondérée (+0{,}2 point), ce qui confirme
+encore une fois qu'elle est un bon guide. Comme la prédiction coûte trois fois plus de calcul, elle
 tourne la nuit sur des cartes moins demandées, en lisant le test directement sur le stockage réseau. Avant d'y consacrer une
 nuit, la chaîne a été vérifiée sur un dossier de 3\,075 images.
 
@@ -529,9 +533,9 @@ EVA-02 Base, 20 epochs & ImageNet-22k (MIM) & 0{,}894 & 0{,}900 & 0{,}883 \\
 ViT-B/16 CLIP, 5 epochs (arrêté) & LAION-2B & 0{,}738 & -- & -- \\
 \midrule
 \textbf{Ensemble EVA-02 B (0{,}7) + ConvNeXt-S (0{,}3)} & & -- & \textbf{0{,}910} & \textbf{0{,}895} \\
-\quad en 3 carrés au test & & -- & 0{,}912 & en cours \\
+\quad \textbf{en 3 carrés au test} & & -- & \textbf{0{,}912} & \textbf{0{,}897} \\
 \midrule
-EVA-02 Base prolongé à 40 epochs & & \multicolumn{3}{c}{en cours (RTX 3080), 0{,}887 après 9 epochs} \\
+EVA-02 Base prolongé à 40 epochs & & \multicolumn{3}{c}{en cours (RTX 3080), 0{,}898 après 13 epochs sur 20} \\
 ConvNeXt-Base, 25 epochs & ImageNet-22k & \multicolumn{3}{c}{en file d'attente (RTX 3090)} \\
 \bottomrule
 \end{tabular}
@@ -541,9 +545,8 @@ ConvNeXt-Base, 25 epochs & ImageNet-22k & \multicolumn{3}{c}{en file d'attente (
 
 Le challenge se termine le 9 janvier. Les prochaines étapes :
 \begin{enumerate}
-  \item soumettre l'ensemble prédit en trois carrés ;
-  \item à la fin de la prolongation d'EVA-02 (29 décembre), l'ajouter à l'ensemble si elle dépasse le premier entraînement,
-  avec des poids réglés sur la validation pondérée ;
+  \item à la fin de la prolongation d'EVA-02 (29 décembre), la mettre à la place du premier EVA-02 dans l'ensemble (elle le
+  dépasse déjà), avec des poids réglés sur la validation pondérée, et prédire le test en trois carrés ;
   \item entraîner ConvNeXt-Base (ImageNet-22k), un partenaire convolutif plus fort que ConvNeXt-Small pour l'ensemble ;
   \item choisir les soumissions finales sur la validation pondérée plutôt que sur le seul score public, pour limiter le
   risque de sur-ajustement au leaderboard.

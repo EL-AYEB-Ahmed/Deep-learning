@@ -18,6 +18,9 @@ Validation : 25 images par espèce (54 625 images, `splits/val_split.csv`, seed 
 | 5 | EVA-02 Small | `configs/eva02_small.yaml` | 30 | 0.8439 (0.8456 TTA) | 0.8530 | — |
 | 6 | ViT-B/16 ImageNet-21k | `configs/vit_b_in21k.yaml` | 20 | annulé (même famille qu'EVA) | | |
 | 7 | **Ensemble EVA-02 B 0.7 + ConvNeXt-S 0.3** (poids sur la val pondérée) | `configs/ensemble_eva_convnext.yaml` | — | — | **0.9103** | **0.895** |
+| 8 | ViT-B/16 CLIP LAION-2B (même recette qu'EVA-02) | `configs/vit_b_clip_laion2b.yaml` | 20 | en cours (nuit sur 2080 Ti, puis 3090) | | |
+| 8a | Mini-duel à budget égal (80 000 images, val 5/espèce, 2080 Ti) : EVA-02 B | `configs/mini_eva02_base.yaml` | 2 | 0.4046 -> **0.5295** (130 img/s) | | |
+| 8b | Mini-duel à budget égal : ViT-B CLIP | `configs/mini_vit_b_clip.yaml` | 2 | 0.3446 -> 0.4736 (**240 img/s**) | | |
 
 Comparaison à epoch égale (val macro-F1) :
 
@@ -48,3 +51,5 @@ Comparaison à epoch égale (val macro-F1) :
    comme prévu par la validation pondérée (+1,1). EVA-02 Small n'apporte rien à l'ensemble (poids 0).
 7. **Écart validation pondérée -> LB** : 2,1 pts (ConvNeXt-S), ~1,7 pt (EVA, mesuré avec TTA en val et sans au LB), 1,5 pt (ensemble) : la validation pondérée classe
    les soumissions dans le même ordre que Kaggle.
+8. **Mini-duel CLIP vs EVA-02** (budget minuscule) : à nombre d'images égal EVA-02 apprend plus vite (+5,6 pts),
+   mais CLIP est 1,85x plus rapide. Non concluant à cette échelle -> test long de nuit au même planning qu'EVA-02.

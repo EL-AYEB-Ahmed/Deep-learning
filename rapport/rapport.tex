@@ -4,8 +4,9 @@
 \usepackage[T1]{fontenc}
 \usepackage[french]{babel}
 \usepackage{lmodern}
-\usepackage[margin=2.3cm]{geometry}
+\usepackage[margin=2.2cm]{geometry}
 \usepackage{booktabs}
+\usepackage{tabularx}
 \usepackage{amsmath}
 \usepackage{pgfplots}
 \pgfplotsset{compat=1.17}
@@ -14,9 +15,10 @@
 \usepackage[hidelinks]{hyperref}
 
 \setlist{itemsep=2pt, topsep=4pt}
+\newcommand{\lecon}[1]{\par\smallskip\noindent\fbox{\parbox{0.97\linewidth}{\textbf{Ce que nous en retenons.} #1}}\par\smallskip}
 
 \title{Challenge iNaturalist (espèces marines) -- 3MD4040\\[4pt]
-\large Rapport d'avancement : pipeline, expériences et analyse}
+\large Démarche expérimentale : comment nous sommes passés de 0{,}827 à 0{,}895}
 \author{Ahmed El Ayeb}
 \date{28 décembre 2026}
 
@@ -24,96 +26,114 @@
 \maketitle
 
 \begin{abstract}
-Ce rapport résume le travail réalisé sur la branche \texttt{ahmed} du dépôt de l'équipe pour le challenge
-Kaggle du cours : classification de 2185 espèces marines, évaluée en macro-F1. Je décris la construction
-du pipeline d'entraînement sur le cluster DCE, le problème de lecture des données qui rendait la première
-version inutilisable et la façon dont je l'ai résolu, puis les expériences menées. Le meilleur modèle seul,
-EVA-02 Base pré-entraîné sur ImageNet-22k, obtient 0{,}894 en validation et 0{,}883 sur le leaderboard public.
-La combinaison d'EVA-02 et de ConvNeXt-Small atteint \textbf{0{,}895 sur le leaderboard public}, contre 0{,}827
-pour la baseline. Un essai de rééquilibrage des prédictions a amélioré la validation mais dégradé le score public ;
-l'analyse de cet écart m'a conduit à construire une validation pondérée qui reproduit le comportement du test et qui
-sert depuis à régler l'inférence et les poids de l'ensemble.
+Ce rapport raconte la façon dont nous avons abordé le challenge Kaggle du cours : classer des photos de
+2185 espèces marines, avec la macro-F1 comme métrique. Plutôt qu'une liste de résultats, il décrit le chemin suivi :
+les hypothèses que nous avons faites, les tests, souvent très courts, qui ont servi à les vérifier, ce qui a marché, ce
+qui a échoué, et ce que chaque étape nous a appris. Le score public est passé de \textbf{0{,}827} (baseline) à
+\textbf{0{,}857} (meilleur pré-entraînement), \textbf{0{,}883} (EVA-02) puis \textbf{0{,}895} (ensemble de deux modèles).
+Deux enseignements reviennent tout au long du travail : le choix du pré-entraînement pèse plus que tous les réglages
+fins, et une validation qui ressemble vraiment au test est indispensable pour prendre de bonnes décisions.
 \end{abstract}
 
-\section{Données et cadre}
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  width=0.92\textwidth, height=5.4cm, ybar, bar width=18pt,
+  ymin=0.78, ymax=0.91, ylabel={Score public (macro-F1)},
+  symbolic x coords={Baseline, Tau, ConvNeXtS, EVA, Ensemble},
+  xticklabels={{ConvNeXt-T\\ImageNet-1k}, {+ ajustement\\$\tau=1{,}8$}, {ConvNeXt-S\\ImageNet-22k}, {EVA-02 Base\\ImageNet-22k}, {Ensemble\\EVA + ConvNeXt}},
+  xtick=data, x tick label style={align=center, font=\small},
+  nodes near coords, nodes near coords style={font=\small, /pgf/number format/fixed, /pgf/number format/precision=3},
+  grid=major, grid style={gray!20}, enlarge x limits=0.13,
+]
+\addplot[fill=blue!35, draw=blue!70] coordinates {(Baseline,0.827) (Tau,0.798) (ConvNeXtS,0.857) (EVA,0.8826) (Ensemble,0.895)};
+\end{axis}
+\end{tikzpicture}
+\caption{Évolution de notre score sur le leaderboard public. La seule baisse vient d'une « fausse bonne idée »
+(section~\ref{sec:tau}), qui est aussi l'étape qui nous a le plus appris.}
+\label{fig:lb}
+\end{figure}
 
-\paragraph{Les données.} Le dossier d'entraînement contient \textbf{6\,119\,566 images} réparties en
-\textbf{2185 espèces}. L'énoncé annonçait un déséquilibre très fort, mais les classes sont en réalité plafonnées
-à 10\,000 images (76 espèces au plafond) ; la plus petite en a 900 et la médiane est de 1812, soit un rapport
-d'environ 11 entre la plus grosse et la plus petite classe. Les images sont petites (au plus 240 pixels de côté,
-environ 31\,Ko en moyenne, 188\,Go au total) et de formats variés (JPEG, PNG), toutes converties en RGB.
-Le test compte 1\,371\,810 images dans un seul dossier.
+\section{Le problème et nos règles de travail}
 
-\paragraph{Validation.} J'ai figé une fois pour toutes (graine 42) une validation stratifiée de
-\textbf{25 images par espèce}, soit 54\,625 images, retirées du train. Toutes les expériences utilisent
-exactement ce même découpage, ce qui rend les scores comparables. L'index du train restant (6\,064\,941 images)
-est lui aussi figé dans un fichier.
+\paragraph{Les données.} Le train contient \textbf{6\,119\,566 images} réparties en \textbf{2185 espèces}. L'énoncé
+annonçait un déséquilibre très fort ; en mesurant, nous avons constaté que les classes sont plafonnées à 10\,000 images
+(76 espèces au plafond), que la plus petite en a 900 et que la médiane est de 1812 : un rapport d'environ 11, pas 150.
+Toutes les images ont été réduites à \textbf{240 pixels de grand côté} (en général $240 \times 180$, vérifié sur 850 images
+du train et du test), pèsent environ 31\,Ko et sont de formats variés, toutes converties en RGB. Le test compte 1\,371\,810
+images.
 
-\paragraph{Labels et format de soumission.} Le label d'une espèce est son rang dans l'ordre alphabétique des
-dossiers. Pour vérifier que Kaggle utilise la même convention, j'ai comparé les premières lignes du fichier
-\texttt{sample\_submission.csv} avec les prédictions de mon modèle : 40 lignes sur 44 sont identiques, ce qui
-serait impossible par hasard. Le fichier soumis a l'en-tête \texttt{id,label}, où \texttt{id} est le nom
-du fichier sans extension, conservé comme texte pour garder les zéros initiaux.
+\paragraph{La métrique change tout.} La macro-F1 calcule un F1 par espèce puis en fait la moyenne : une espèce rare compte
+autant qu'une espèce fréquente. Nous n'avons donc jamais choisi un modèle sur l'accuracy ou sur la loss, uniquement sur la
+macro-F1 de validation.
 
-\paragraph{Règle sur les modèles pré-entraînés.} Le professeur a demandé d'éviter tout modèle entraîné sur la
-même base d'images (iNaturalist) ; le reste est autorisé. J'ai donc exclu les poids iNaturalist et BioCLIP
-(dont les données contiennent iNaturalist), et j'ai écarté DINOv2 faute d'avoir pu vérifier la composition
-exacte de ses données. Le code refuse automatiquement tout tag de poids contenant \texttt{inat}, \texttt{bioclip}
-ou \texttt{treeoflife}, et impose d'écrire le tag complet des poids (sans tag, la bibliothèque \texttt{timm}
-choisit parfois des poids pré-entraînés sur d'autres bases que celle qu'on croit).
-Les modèles CLIP pré-entraînés sur LAION-2B (une collecte d'images du web avec leurs légendes) sont autorisés :
-la fiche officielle du modèle utilisé (\texttt{vit\_base\_patch16\_clip\_224.laion2b\_ft\_in12k\_in1k}) indique
-LAION-2B, ImageNet-12k et ImageNet-1k, sans iNaturalist. Comme toute collecte du web, LAION peut contenir
-quelques photos publiées sur le site iNaturalist ; je le signale par transparence.
-
-\section{Pipeline d'entraînement}
-
-Le code est un package Python (\texttt{src/projet\_dl/}) dont les dépendances sont figées par \texttt{uv}.
-Deux commandes répondent aux exigences de notation :
+\paragraph{Nos règles de travail.}
 \begin{itemize}
-  \item \texttt{python -m projet\_dl.main config.yaml train} : le chemin des données est dans la config ;
-  \item \texttt{python -m projet\_dl.main config.yaml test [dossier\_test] [modele.pt]} : écrit le CSV prêt à soumettre,
-  après avoir vérifié le nombre de lignes, l'absence de doublons et la validité des labels.
+  \item \textbf{Une validation figée} : 25 images par espèce (54\,625 images, graine 42), retirées du train une fois pour
+  toutes. Toutes les expériences sont évaluées sur exactement les mêmes images, ce qui rend les scores comparables.
+  \item \textbf{Une variable à la fois} : chaque expérience a sa propre config YAML versionnée et, quand c'est possible, ne
+  change qu'un élément par rapport à la précédente. Chaque job est lancé depuis un commit précis.
+  \item \textbf{Tester petit avant de lancer gros} : avant chaque entraînement de plusieurs dizaines d'heures, un test de
+  quelques minutes vérifie la vitesse, la mémoire ou le bon fonctionnement.
+  \item \textbf{Ne pas sur-ajuster au leaderboard public} : le classement final se fait sur un test privé. Les décisions se
+  prennent sur la validation ; le leaderboard sert à vérifier.
 \end{itemize}
 
-\paragraph{Recette commune.} Fine-tuning d'un modèle \texttt{timm} pré-entraîné, en 224 pixels, précision mixte bf16.
-Optimiseur AdamW avec un taux d'apprentissage dix fois plus faible pour le réseau pré-entraîné ($10^{-4}$) que pour
-la nouvelle tête de classification ($10^{-3}$), weight decay 0{,}05 (sauf sur les biais et les normalisations),
-montée linéaire pendant une epoch puis décroissance en cosinus jusqu'à 1\,\% du taux initial.
-Augmentations : recadrage aléatoire (au moins 35\,\% de l'image) et miroir horizontal.
-Une epoch correspond à un million d'images tirées au hasard sans remise ; la répartition naturelle des espèces
-est donc conservée. Le meilleur modèle est choisi sur la macro-F1 de validation, jamais sur la loss ou l'accuracy.
+\paragraph{Labels et format.} Le label d'une espèce est son rang dans l'ordre alphabétique des dossiers. Pour le
+vérifier, nous avons comparé le \texttt{sample\_submission.csv} de Kaggle à nos prédictions : 40 lignes sur 44 sont
+identiques, ce qui serait impossible par hasard. Le fichier soumis a l'en-tête \texttt{id,label}, l'identifiant étant gardé
+comme texte pour conserver les zéros initiaux.
 
-\paragraph{Robustesse sur le cluster.} Les jobs Slurm sont limités à 48\,h. À la fin de chaque epoch, le modèle,
-l'optimiseur et le planning sont sauvegardés de façon atomique (écriture dans un fichier temporaire puis
-renommage), et avant chaque epoch le programme vérifie qu'il aura le temps de la finir. Relancer la même
-config reprend automatiquement là où l'entraînement s'était arrêté. Chaque job est lancé depuis un commit
-précis, ce qui garde une trace exacte du code utilisé. Les entraînements longs tournent sur les RTX 3090
-(sh01--sh09) ; les GTX 1080 Ti ne sont pas utilisables avec la version de PyTorch du projet. Les jobs courts
-(prédiction du test, analyses) passent sur les RTX 2080 Ti, pour ne pas occuper les 3090, très demandées.
+\paragraph{Modèles pré-entraînés autorisés.} Le professeur a demandé d'éviter les modèles entraînés sur la même base
+d'images (iNaturalist) ; tout le reste est permis. Nous avons exclu les poids iNaturalist et BioCLIP (dont les données
+contiennent iNaturalist) et écarté DINOv2, faute de pouvoir vérifier la composition exacte de ses données. Le code refuse
+tout tag de poids contenant \texttt{inat}, \texttt{bioclip} ou \texttt{treeoflife} et impose d'écrire le tag complet :
+sans tag, la bibliothèque \texttt{timm} choisit parfois des poids pré-entraînés sur une autre base que celle qu'on croit.
+Les modèles CLIP sur LAION-2B sont autorisés : la fiche officielle du modèle utilisé indique LAION-2B, ImageNet-12k et
+ImageNet-1k, sans iNaturalist. Comme toute collecte du web, LAION peut contenir quelques photos publiées sur le site
+iNaturalist ; nous le signalons par transparence.
 
-\paragraph{Utiliser les cartes plus petites.} Les 3090 étant souvent toutes occupées, j'ai ajouté deux options.
-D'abord l'\emph{accumulation de gradient} : on additionne les gradients de deux batchs de 32 images avant chaque
-mise à jour des poids, ce qui équivaut à un batch de 64 avec la mémoire d'un batch de 32 (vérifié par un test :
-mêmes poids à $3\cdot10^{-8}$ près). EVA-02 Base peut ainsi tourner sur la RTX 3080 de 10\,Go (6{,}4\,Go au lieu de
-plus de 10{,}6\,Go mesurés). Ensuite un job de nuit pour les nœuds sans copie locale des images : il copie la même
-moitié du train depuis le stockage réseau (environ 45 minutes), puis s'arrête proprement avant la fin de la nuit ;
-le job suivant, sur 3090, reprend au même point grâce à la reprise automatique.
+\section{Le pipeline}
 
-\section{Le goulot d'étranglement : la lecture des images}
+Le code est un package Python (\texttt{src/projet\_dl/}) dont les dépendances sont figées par \texttt{uv}. Les deux
+commandes demandées :
+\begin{itemize}
+  \item \texttt{python -m projet\_dl.main config.yaml train} : le chemin des données est dans la config (\texttt{data.root}) ;
+  \item \texttt{python -m projet\_dl.main config.yaml test [dossier\_test] [modele.pt]} : écrit le CSV prêt à soumettre, après
+  avoir vérifié le nombre de lignes, l'absence de doublons et la validité des labels.
+\end{itemize}
 
-\paragraph{Constat.} La première version de la baseline traitait seulement \textbf{75 images par seconde}, et le
-GPU passait \textbf{90\,\% de son temps à attendre les données}. Une epoch prenait 3\,h\,45 ; il aurait fallu
-environ cinq jours pour une seule expérience de 30 epochs. Le calcul était simple : 75 images de 31\,Ko par
-seconde, c'est 2{,}3\,Mo/s, bien en dessous de ce que sait faire un disque. Le problème n'était ni le GPU ni le
-débit, mais le \emph{temps d'accès} : les données locales sont sur un disque mécanique, et chaque petit fichier lu au
-hasard impose un déplacement de la tête de lecture.
+\paragraph{Recette commune.} Fine-tuning d'un modèle \texttt{timm} pré-entraîné en 224 pixels, précision mixte bf16.
+AdamW avec un taux d'apprentissage dix fois plus faible pour le réseau pré-entraîné ($10^{-4}$) que pour la nouvelle tête
+($10^{-3}$), weight decay 0{,}05 (sauf sur les biais et les normalisations), montée linéaire pendant une epoch puis
+décroissance en cosinus jusqu'à 1\,\% du taux initial. Augmentations : recadrage aléatoire (au moins 35\,\% de l'image,
+car les images sont déjà petites) et miroir horizontal. Une epoch correspond à un million d'images tirées au hasard, ce qui
+conserve la répartition naturelle des espèces.
 
-\paragraph{Mesures.} J'ai mesuré la vitesse de lecture dans plusieurs configurations, sur un nœud au repos
-(tableau~\ref{tab:io}). Lire les fichiers dans l'ordre de leur numéro d'inode, qui suit à peu près leur position
-physique sur le disque, est \textbf{14 fois plus rapide} que de les lire dans l'ordre du dossier. En revanche, ce tri
-ne sert à rien si les fichiers lus sont éparpillés : 20\,000 images tirées au hasard dans tout le dataset se lisent à
-105 fichiers/s même triées.
+\paragraph{Robustesse sur le cluster.} Les jobs sont limités à 48\,h. À la fin de chaque epoch, le modèle, l'optimiseur et
+le planning sont sauvegardés de façon atomique (fichier temporaire puis renommage) ; avant chaque epoch, le programme
+vérifie qu'il aura le temps de la finir. Relancer la même config reprend là où l'entraînement s'était arrêté.
+
+\paragraph{Partager les GPU intelligemment.} Le cluster a peu de RTX 3090 et elles sont très demandées ; notre priorité
+baisse quand nous consommons beaucoup. Nous réservons donc les 3090 aux entraînements longs et envoyons tous les jobs
+courts (prédiction du test, analyses, tests) sur les RTX 2080 Ti. Deux ajouts nous permettent aussi d'utiliser des cartes
+plus petites ou des créneaux de nuit (sections~\ref{sec:prolongation} et~\ref{sec:clip}).
+
+\section{Étape 1 : rendre l'entraînement possible}
+
+\paragraph{Constat.} La première baseline ne traitait que \textbf{75 images par seconde} et le GPU attendait les données
+\textbf{90\,\% du temps}. Une epoch prenait 3\,h\,45, soit environ cinq jours pour une seule expérience : impossible de mener
+un plan d'expériences dans ces conditions.
+
+\paragraph{Hypothèse.} 75 images de 31\,Ko par seconde, cela fait 2{,}3\,Mo/s : bien en dessous de ce qu'un disque sait
+faire. Le problème n'était donc ni le GPU ni le débit, mais le \emph{temps d'accès} : les données locales sont sur un disque
+mécanique, et lire un petit fichier au hasard impose un déplacement de la tête de lecture.
+
+\paragraph{Test.} Nous avons mesuré la vitesse de lecture de plusieurs façons, sur un nœud au repos
+(tableau~\ref{tab:io}). Lire les fichiers dans l'ordre de leur numéro d'inode, qui suit à peu près leur position physique
+sur le disque, est \textbf{14 fois plus rapide} que l'ordre du dossier. Mais ce tri ne sert à rien si les fichiers lus
+sont éparpillés : 20\,000 images tirées au hasard se lisent à 105 fichiers/s, même triées.
 
 \begin{table}[h]
 \centering
@@ -134,20 +154,22 @@ Chargement depuis le SSD local (décodage + augmentations), 8 workers & 1905 ima
 \label{tab:io}
 \end{table}
 
-\paragraph{Solution.} Au début de chaque job, le programme copie sur le SSD local du nœud \textbf{la moitié des
-images de chaque espèce}, tirée au hasard, plus toute la validation, en parcourant le disque dans l'ordre des inodes.
-Prendre une fraction de chaque espèce (plutôt qu'un nombre maximal d'images par espèce) conserve la répartition des
-classes : l'expérience reste la même, seule la source des images change. Le tirage change à chaque job, et une
-vérification garantit qu'aucune image de validation ne passe dans le train. La copie de 3{,}09 millions de fichiers
-(103\,Go) prend \textbf{35 minutes} ; ensuite le chargement n'est plus limitant (0\,\% d'attente) et une epoch de la
-baseline passe de \textbf{3\,h\,45 à 24 minutes}.
+\paragraph{Solution.} Au début de chaque job, le programme copie sur le SSD du nœud \textbf{la moitié des images de chaque
+espèce}, tirée au hasard, plus toute la validation, en parcourant le disque dans l'ordre des inodes. Prendre une fraction
+de chaque espèce, plutôt qu'un plafond d'images par espèce, conserve la répartition des classes : l'expérience ne change
+pas, seule la source des images change. Le tirage change à chaque job, et une vérification garantit qu'aucune image de
+validation ne passe dans le train. La copie de 3{,}09 millions de fichiers (103\,Go) prend \textbf{35 minutes} ; ensuite
+le GPU n'attend plus jamais (0\,\% d'attente) et une epoch de la baseline passe de \textbf{3\,h\,45 à 24 minutes}.
+Les copies sont effacées à la fin de chaque job.
 
-\section{Choix des modèles}
+\lecon{mesurer avant d'optimiser. Le chiffre « 2{,}3\,Mo/s » a suffi à écarter les mauvaises pistes (GPU, décodage)
+et à trouver la vraie cause en une journée.}
 
-Avant de lancer de longs entraînements, j'ai mesuré la vitesse de plusieurs modèles avec des images aléatoires
-(tableau~\ref{tab:vitesse}, sur RTX 5080). Comme le chargement plafonne à environ 1900 images/s, tous ces modèles
-sont limités par le GPU : un modèle plus gros coûte du temps de calcul en proportion. ConvNeXt-V2-Tiny, pourtant de
-même taille que ConvNeXt-Tiny, s'est révélé presque trois fois plus lent ; je l'ai écarté.
+\section{Étape 2 : choisir les modèles par des mesures courtes}
+
+Avant de lancer des entraînements de plusieurs jours, nous avons mesuré en quelques minutes la vitesse et la mémoire de
+plusieurs modèles avec des images aléatoires (tableau~\ref{tab:vitesse}). Comme le chargement plafonne à environ
+1900 images/s, tous ces modèles sont limités par le GPU : un modèle plus gros coûte du temps en proportion.
 
 \begin{table}[h]
 \centering
@@ -163,110 +185,52 @@ ResNet-50 & 28\,M & 1410 & 6{,}2\,Go \\
 DeiT-Small & 23\,M & 1892 & 4{,}9\,Go \\
 EVA-02 Small (batch 128) & 22\,M & 936 & 7{,}8\,Go \\
 EVA-02 Base (batch 64) & 87\,M & 310 & 11{,}0\,Go \\
+EVA-02 Large & 304\,M & \multicolumn{2}{r}{mémoire insuffisante (16\,Go)} \\
 \bottomrule
 \end{tabular}
 \caption{Vitesse d'entraînement mesurée sur RTX 5080, batch 128 sauf mention contraire, bf16, 224 pixels.}
 \label{tab:vitesse}
 \end{table}
 
-\section{Expériences et résultats}
+Ces mesures ont éliminé deux candidats sans dépenser d'entraînement : ConvNeXt-V2-Tiny, presque trois fois plus lent que
+ConvNeXt-Tiny pour la même taille, et EVA-02 Large, qui ne tient pas en mémoire et serait de toute façon environ
+3{,}5 fois plus lent qu'EVA-02 Base (de l'ordre de 5\,h par epoch).
 
-\begin{table}[h]
-\centering
-\begin{tabular}{llcc}
-\toprule
-Expérience & Pré-entraînement & Val macro-F1 & Public LB \\
-\midrule
-ConvNeXt-Tiny (baseline), 30 epochs & ImageNet-1k & 0{,}843 & 0{,}827 \\
-\quad + TTA miroir + ajustement $\tau=1{,}8$ & & 0{,}857 & 0{,}798 \\
-ConvNeXt-Small, 30 epochs & ImageNet-22k & 0{,}870 & -- \\
-\quad + TTA miroir ($\tau = 0$) & & 0{,}873 & 0{,}857 \\
-EVA-02 Small, 30 epochs & ImageNet-22k (MIM) & 0{,}844 & -- \\
-EVA-02 Base, 20 epochs & ImageNet-22k (MIM) & 0{,}894 & 0{,}883 \\
-\midrule
-Ensemble EVA-02 Base (0{,}7) + ConvNeXt-Small (0{,}3) & & -- & \textbf{0{,}895} \\
-\bottomrule
-\end{tabular}
-\caption{Résultats. La validation est la même pour toutes les lignes (25 images par espèce). EVA-02 Base est
-soumis sans TTA (le miroir ne lui apporte que 0{,}1 point en validation). L'ensemble est évalué sur la validation
-pondérée (section~\ref{sec:tau}) : 0{,}910, contre 0{,}900 pour EVA-02 Base seul.}
-\label{tab:resultats}
-\end{table}
+\section{Étape 3 : une baseline de référence}
 
-\paragraph{Baseline.} ConvNeXt-Tiny pré-entraîné sur ImageNet-1k, entropie croisée, tirage uniforme : 0{,}843 en
-validation après 30 epochs et 0{,}827 sur le leaderboard public. La loss de validation a baissé jusqu'à la fin, sans
-signe de surapprentissage.
+ConvNeXt-Tiny pré-entraîné sur ImageNet-1k, entropie croisée, tirage uniforme, 30 epochs (12\,h) : \textbf{0{,}843} en
+validation et \textbf{0{,}827} sur le leaderboard. Cette première soumission a aussi validé toute la chaîne (labels, format,
+lecture du test).
 
-\paragraph{Pré-entraînement plus riche.} ConvNeXt-Small pré-entraîné sur ImageNet-22k (14 millions d'images et
-22\,000 catégories, dont beaucoup d'espèces animales), avec exactement la même recette : 0{,}870 en validation et
-0{,}857 au leaderboard avec le TTA, soit \textbf{+3 points}. Deux choses changent en même temps (la taille du modèle
-et les données de pré-entraînement) ; je ne peux donc pas attribuer le gain à l'une plutôt qu'à l'autre.
+\section{Étape 4 : un pré-entraînement plus riche}
 
-\paragraph{EVA-02.} Sur conseil de l'équipe en tête du classement, j'ai entraîné EVA-02 Base, un transformer
-pré-entraîné par reconstruction d'images masquées sur ImageNet-22k puis fine-tuné. J'ai adapté la recette :
-normalisation des images propre à ce modèle, taux d'apprentissage décroissant avec la profondeur (facteur 0{,}8 par
-couche, pour moins modifier les premières couches, plus génériques), label smoothing 0{,}1 et batch de 64.
-Il est au-dessus des ConvNeXt à chaque epoch (figure~\ref{fig:courbes}) et termine à \textbf{0{,}894} en validation
-après 20 epochs (27\,h sur une 3090), soit 2 points de plus que ConvNeXt-Small, et 0{,}883 sur le leaderboard
-(+2{,}6 points). La courbe montait encore d'environ 0{,}4 point par epoch à la fin, et les loss d'entraînement et de
-validation restent proches (1{,}37 et 1{,}52) : le modèle n'a pas fini d'apprendre, ce qui motive sa prolongation
-(section~\ref{sec:suite}). Le modèle « professeur » utilisé pendant son pré-entraînement (EVA-CLIP) a lui-même été
-entraîné sur des images du web ; ses données directes ne contiennent pas iNaturalist.
+\paragraph{Hypothèse.} Un modèle qui a déjà vu beaucoup d'espèces animales devrait mieux distinguer des espèces proches.
 
-\paragraph{EVA-02 Small.} La version réduite (22\,M de paramètres, quatre fois moins) plafonne à 0{,}844 après
-30 epochs, au niveau de la baseline : à pré-entraînement égal, la taille du modèle compte beaucoup.
+\paragraph{Test.} ConvNeXt-Small pré-entraîné sur ImageNet-22k (14 millions d'images, 22\,000 catégories dont beaucoup
+d'animaux et de plantes), avec exactement la même recette : \textbf{0{,}870} en validation, 0{,}873 avec le TTA miroir,
+et \textbf{0{,}857} au leaderboard, soit +3 points. Le modèle est aussi plus gros que ConvNeXt-Tiny : deux choses changent
+en même temps, et nous ne pouvons pas attribuer le gain à l'une plutôt qu'à l'autre. La courbe est cependant au-dessus dès
+la première epoch (figure~\ref{fig:courbes}), ce qui pointe surtout vers le pré-entraînement.
 
-\paragraph{Ensemble.} Les erreurs d'EVA-02 et de ConvNeXt-Small ne sont pas les mêmes : EVA-02 est meilleur sur
-1367 espèces mais moins bon sur 591, et les deux modèles ne donnent la même réponse que pour 92\,\% des images de test.
-J'ai donc moyenné leurs log-probabilités avec des poids cherchés sur la validation pondérée : le meilleur mélange est
-0{,}7 pour EVA-02 et 0{,}3 pour ConvNeXt-Small (EVA-02 Small n'apporte rien et reçoit un poids nul). La validation
-pondérée annonçait +1{,}1 point ; le leaderboard donne \textbf{+1{,}3 point} (0{,}883 $\to$ 0{,}895).
-Techniquement, chaque modèle est prédit une seule fois et ne garde que ses 20 meilleures espèces par image
-(110\,Mo au lieu de 6\,Go) ; la combinaison se refait en quelques minutes quand un modèle s'ajoute. Sur la
-validation, cette approximation donne la même prédiction que le calcul exact pour 99{,}97\,\% des images.
-
-\begin{figure}[h]
-\centering
-\begin{tikzpicture}
-\begin{axis}[
-  width=0.82\textwidth, height=6.2cm,
-  xlabel={Epoch}, ylabel={Macro-F1 de validation},
-  ymin=0.5, ymax=0.92, xmin=0, xmax=29,
-  grid=major, grid style={gray!25},
-  legend pos=south east, legend cell align=left,
-]
-\addplot[thick, gray] table[x=epoch, y=val_macro_f1, col sep=comma] {donnees/convnext_t_1k.csv};
-\addlegendentry{ConvNeXt-Tiny, ImageNet-1k}
-\addplot[thick, blue] table[x=epoch, y=val_macro_f1, col sep=comma] {donnees/convnext_s_22k.csv};
-\addlegendentry{ConvNeXt-Small, ImageNet-22k}
-\addplot[thick, red, mark=*, mark size=1.2pt] table[x=epoch, y=val_macro_f1, col sep=comma] {donnees/eva02_base.csv};
-\addlegendentry{EVA-02 Base}
-\addplot[thick, orange, dashed] table[x=epoch, y=val_macro_f1, col sep=comma] {donnees/eva02_small.csv};
-\addlegendentry{EVA-02 Small}
-\end{axis}
-\end{tikzpicture}
-\caption{Macro-F1 de validation au fil des epochs.}
-\label{fig:courbes}
-\end{figure}
-
-\section{Ajustement des prédictions : une fausse bonne idée}
+\section{Étape 5 : une fausse bonne idée, et ce qu'elle nous a appris}
 \label{sec:tau}
 
-Le modèle a appris sur des espèces très inégalement représentées ; il a donc tendance à prédire trop souvent les
-espèces fréquentes. Une correction classique consiste à retirer $\tau \log p_c$ au score de chaque espèce $c$,
-où $p_c$ est sa fréquence dans le train. Réglé sur la validation, $\tau = 1{,}8$ (avec TTA) faisait passer la
-macro-F1 de 0{,}843 à 0{,}857. Sur le leaderboard, le score est au contraire \textbf{tombé de 0{,}827 à 0{,}798}.
+\paragraph{Hypothèse.} Le modèle a appris sur des espèces inégalement représentées : il prédit trop souvent les espèces
+fréquentes (précision de 0{,}75 seulement pour les plus grosses classes). La correction classique, le \emph{logit
+adjustment}, retire $\tau \log p_c$ au score de chaque espèce $c$, où $p_c$ est sa fréquence dans le train.
 
-L'explication tient à la validation elle-même : elle est \emph{équilibrée} (25 images par espèce), alors que le test
-suit très probablement la répartition \emph{déséquilibrée} du train. Favoriser les espèces rares aide sur une
-validation équilibrée, mais fait perdre des bonnes réponses sur les espèces fréquentes du test.
+\paragraph{Test.} Réglé sur la validation, $\tau = 1{,}8$ (avec TTA) faisait passer la macro-F1 de 0{,}843 à 0{,}857 :
++1{,}4 point. Sur le leaderboard, le score est au contraire \textbf{tombé de 0{,}827 à 0{,}798}.
 
-Pour éviter de reproduire cette erreur, j'ai construit une \textbf{validation pondérée} : chaque image de validation
-reçoit un poids proportionnel à la fréquence de son espèce dans le train, ce qui imite un test tiré comme le train.
-Le tableau~\ref{tab:tau} montre qu'elle prédit correctement le résultat de Kaggle : la meilleure valeur est $\tau = 0$.
-C'est désormais cette métrique que j'utilise pour régler les paramètres d'inférence et les poids d'un ensemble.
-Elle a été confirmée sur EVA-02 ($\tau = 0$ optimal) et classe les soumissions dans le même ordre que Kaggle, avec un
-écart de 1{,}5 à 2 points entre validation pondérée et leaderboard.
+\paragraph{Explication.} Notre validation est \emph{équilibrée} (25 images par espèce), alors que le test suit très
+probablement la répartition \emph{déséquilibrée} du train. Favoriser les espèces rares aide sur une validation équilibrée,
+mais fait perdre des bonnes réponses sur les espèces fréquentes du test. Notre validation nous avait trompés.
+
+\paragraph{Correction.} Nous avons construit une \textbf{validation pondérée} : chaque image de validation reçoit un poids
+proportionnel à la fréquence de son espèce dans le train, ce qui imite un test tiré comme le train. Elle prédit
+correctement le résultat de Kaggle : la meilleure valeur devient $\tau = 0$ (tableau~\ref{tab:tau}). Elle a été confirmée
+sur EVA-02 ($\tau = 0$ optimal) et, depuis, elle classe nos soumissions dans le même ordre que Kaggle, avec un écart
+stable de 1{,}5 à 2 points. C'est elle qui sert à régler l'inférence et les poids des ensembles.
 
 \begin{table}[h]
 \centering
@@ -282,61 +246,226 @@ $1{,}5$ & 0{,}879 & 0{,}855 \\
 $2{,}0$ & 0{,}876 & 0{,}841 \\
 \bottomrule
 \end{tabular}
-\caption{Effet de $\tau$ sur ConvNeXt-Small selon la validation utilisée.}
+\caption{Effet de $\tau$ sur ConvNeXt-Small selon la validation utilisée. Seule la validation pondérée prédit la baisse
+observée sur Kaggle.}
 \label{tab:tau}
 \end{table}
 
-\section{Analyse des erreurs}
+\lecon{une amélioration en validation n'en est pas une tant que la validation ne ressemble pas au test.
+Cet échec nous a donné l'outil le plus utile du projet.}
 
-Pour comprendre ce qui limite le score, j'ai analysé les prédictions de validation d'EVA-02 Base (et, avant lui, de
-ConvNeXt-Small, avec des conclusions identiques).
+\section{Étape 6 : comprendre pourquoi le score plafonne}
+
+Les réglages d'inférence ne donnant rien, nous avons regardé les erreurs en détail (ConvNeXt-Small puis EVA-02, avec les
+mêmes conclusions).
 \begin{itemize}
-  \item \textbf{Le modèle hésite plus qu'il ne se trompe complètement} : la bonne espèce figure dans ses cinq premières
-  propositions dans 97{,}6\,\% des cas, alors qu'elle est en première position dans 89\,\% des cas.
-  \item \textbf{Les erreurs sont diffuses.} 73\,\% des espèces ont un F1 inférieur à 0{,}95, et les 500 espèces les moins
-  bien reconnues ne portent que la moitié de l'écart à un score parfait. Il n'y a pas quelques classes à « réparer » :
-  pour progresser, il faut un modèle meilleur partout. C'est ce qu'ont apporté les changements de pré-entraînement,
-  alors que les corrections de l'inférence n'ont rien donné.
+  \item \textbf{Le modèle hésite plus qu'il ne se trompe complètement} : la bonne espèce est dans ses cinq premières
+  propositions dans 97{,}6\,\% des cas (EVA-02), contre 89\,\% en première position.
+  \item \textbf{Les erreurs sont diffuses.} 73\,\% des espèces ont un F1 inférieur à 0{,}95, et les 500 espèces les moins bien
+  reconnues ne portent que la moitié de l'écart à un score parfait. Il n'y a pas quelques classes à « réparer » : pour
+  progresser, il faut un modèle meilleur partout.
   \item \textbf{Une partie des erreurs est presque impossible à éviter avec l'image seule.} Les paires les plus confondues
   sont des espèces que les naturalistes distinguent surtout par leur région : phoques \emph{Phoca largha} et
   \emph{P.~vitulina}, moules \emph{Mytilus trossulus} et \emph{M.~edulis}, palétuviers \emph{Rhizophora}, rorquals
   \emph{Balaenoptera borealis} et \emph{B.~physalus}. Le challenge ne fournit pas la localisation des observations.
-  \item \textbf{Les espèces les plus représentées sont les moins bien reconnues} (F1 de 0{,}85 au-delà de 6000 images,
-  contre 0{,}91 sous 1200), à cause d'une précision plus faible (0{,}79) : le modèle les prédit trop souvent. Sur le test,
-  déséquilibré comme le train, ce biais coûte moins cher que sur la validation.
-  \item \textbf{Toutes les images font 240 pixels de grand côté} (en général $240 \times 180$, vérifié sur 850 images du
-  train et du test). Le recadrage carré utilisé à l'évaluation en retire 25\,\% (12{,}5\,\% de chaque côté) ; une évaluation
-  sur l'image entière est une piste peu coûteuse.
+  \item \textbf{Les espèces fréquentes sont les moins bien reconnues} (F1 de 0{,}85 au-delà de 6000 images, contre 0{,}91
+  sous 1200), à cause d'une précision plus faible : le modèle les prédit trop souvent. Sur le test, déséquilibré comme le
+  train, ce biais coûte moins cher que sur la validation, ce que confirme l'étape 5.
+  \item \textbf{Le recadrage d'évaluation coupe 25\,\% de l'image} : les images de $240 \times 180$ sont agrandies puis recadrées
+  au carré, ce qui retire 12{,}5\,\% de chaque côté.
 \end{itemize}
 
-\section{Travaux en cours et suite}
-\label{sec:suite}
+\lecon{les gains viendront d'un modèle meilleur partout (meilleur pré-entraînement, plus d'entraînement) et de la
+combinaison de modèles qui ne se trompent pas sur les mêmes images, pas d'une correction ciblée.}
 
-Le challenge se termine le 9 janvier. Trois pistes sont en cours :
+\section{Étape 7 : changer d'architecture avec EVA-02}
+
+\paragraph{Hypothèse.} Sur conseil de l'équipe en tête du classement, nous avons essayé EVA-02 Base, un transformer
+pré-entraîné par reconstruction d'images masquées sur ImageNet-22k, réputé très bon en classification fine.
+
+\paragraph{Recette adaptée.} Nous avons appliqué la recette standard de fine-tuning des transformers : normalisation des
+images propre à ce modèle, taux d'apprentissage décroissant avec la profondeur (facteur 0{,}8 par couche, pour moins
+modifier les premières couches, plus génériques), label smoothing 0{,}1 et batch de 64. Le batch a été choisi après un test
+mémoire : 128 ne tenait pas sur 16\,Go.
+
+\paragraph{Résultat.} EVA-02 Base est au-dessus des ConvNeXt à chaque epoch (figure~\ref{fig:courbes}) et termine à
+\textbf{0{,}894} en validation après 20 epochs (27\,h sur une 3090), et à \textbf{0{,}883} sur le leaderboard (+2{,}6 points
+sur ConvNeXt-Small). Le miroir n'apporte presque rien à ce modèle (+0{,}1 point) : nous l'avons soumis sans TTA, ce qui
+divise par deux le temps de prédiction.
+
+\paragraph{La taille compte.} La version réduite, EVA-02 Small (quatre fois moins de paramètres), plafonne à 0{,}844 après
+30 epochs, au niveau de la baseline. Nous avons arrêté là les petits modèles.
+
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  width=0.85\textwidth, height=6.4cm,
+  xlabel={Epoch (1 million d'images)}, ylabel={Macro-F1 de validation},
+  ymin=0.5, ymax=0.92, xmin=0, xmax=29,
+  grid=major, grid style={gray!25},
+  legend pos=south east, legend cell align=left, legend style={font=\small},
+]
+\addplot[thick, gray] table[x=epoch, y=val_macro_f1, col sep=comma] {donnees/convnext_t_1k.csv};
+\addlegendentry{ConvNeXt-Tiny, ImageNet-1k}
+\addplot[thick, blue] table[x=epoch, y=val_macro_f1, col sep=comma] {donnees/convnext_s_22k.csv};
+\addlegendentry{ConvNeXt-Small, ImageNet-22k}
+\addplot[thick, red, mark=*, mark size=1.2pt] table[x=epoch, y=val_macro_f1, col sep=comma] {donnees/eva02_base.csv};
+\addlegendentry{EVA-02 Base}
+\addplot[thick, orange, dashed] table[x=epoch, y=val_macro_f1, col sep=comma] {donnees/eva02_small.csv};
+\addlegendentry{EVA-02 Small}
+\end{axis}
+\end{tikzpicture}
+\caption{Macro-F1 de validation au fil des epochs. EVA-02 Base progresse encore à la fin de son planning.}
+\label{fig:courbes}
+\end{figure}
+
+\section{Étape 8 : combiner deux modèles différents}
+
+\paragraph{Hypothèse.} Un transformer (EVA-02) et un réseau convolutif (ConvNeXt) ne regardent pas les images de la même
+façon ; leurs erreurs devraient être en partie différentes.
+
+\paragraph{Vérification avant de combiner.} EVA-02 est meilleur que ConvNeXt-Small sur 1367 espèces, mais moins bon sur
+591, et les deux modèles ne donnent la même réponse que pour 92\,\% des images de test : il y a bien de la place pour un
+ensemble.
+
+\paragraph{Méthode.} Moyenne pondérée des log-probabilités, avec des poids cherchés sur la validation pondérée. Le meilleur
+mélange est 0{,}7 pour EVA-02 et 0{,}3 pour ConvNeXt-Small ; EVA-02 Small reçoit un poids nul. Pour ne pas tout
+reprédire à chaque nouveau modèle, chaque prédiction du test garde seulement les 20 meilleures espèces par image
+(110\,Mo au lieu de 6\,Go) ; la combinaison se refait en quelques minutes. Avant de l'utiliser, nous avons vérifié sur la
+validation que cette approximation donne la même prédiction que le calcul exact pour 99{,}97\,\% des images.
+
+\paragraph{Résultat.} La validation pondérée annonçait 0{,}910 (+1{,}1 point sur EVA-02 seul). Le leaderboard donne
+\textbf{0{,}895}, soit \textbf{+1{,}3 point} : c'est notre meilleur score actuel.
+
+\section{Étape 9 : EVA-02 n'avait pas fini d'apprendre}
+\label{sec:prolongation}
+
+\paragraph{Constat.} À la fin de ses 20 epochs, EVA-02 gagnait encore environ 0{,}4 point par epoch, et ses loss
+d'entraînement et de validation restaient proches (1{,}37 et 1{,}52) : il est sous-entraîné, pas en surapprentissage.
+À l'inverse, ConvNeXt-Small, qui a vu dix fois sa moitié d'images, a une loss d'entraînement (0{,}26) bien plus basse que
+celle de validation (0{,}54).
+
+\paragraph{Prolonger sans tout recommencer.} Le planning d'EVA-02 est déjà descendu à 1\,\% : on ne peut pas simplement
+« continuer ». Nous repartons de ses poids avec un optimiseur neuf et un nouveau cosinus sur 20 epochs, trois fois moins
+haut, pour ne pas défaire ce qui est appris (option \texttt{init\_from}). Le nouveau job tire aussi une autre moitié des
+images : le modèle voit des images nouvelles. Un entraînement de 40 epochs depuis le début aurait été plus propre, mais
+deux fois plus coûteux.
+
+\paragraph{Démarrer plus tôt grâce à une carte plus petite.} Toutes les 3090 étaient occupées, avec un démarrage estimé à
+deux jours. Une RTX 3080 (10\,Go) allait se libérer plus vite. Un test mémoire de quelques minutes, sur une carte de taille
+voisine, a montré que le batch de 64 ne tient pas (plus de 10{,}6\,Go) mais qu'un batch de 32 tient (6{,}4\,Go). Nous avons
+donc ajouté l'\emph{accumulation de gradient} : on additionne les gradients de deux batchs de 32 avant chaque mise à jour,
+ce qui équivaut à un batch de 64 avec la mémoire d'un batch de 32. Un test l'a vérifié (mêmes poids à $3\cdot10^{-8}$ près).
+La prolongation tourne ainsi sur la 3080, environ 20\,\% plus lentement, mais avec un jour et demi d'avance.
+
+\section{Étape 10 : un pré-entraînement vraiment différent, CLIP}
+\label{sec:clip}
+
+\paragraph{Hypothèse.} Le pré-entraînement est notre meilleur levier jusqu'ici. Un modèle CLIP, pré-entraîné sur deux
+milliards d'images du web avec leurs légendes (LAION-2B), a vu beaucoup plus de photos de nature qu'ImageNet, et d'une
+façon très différente : c'est un bon candidat seul, et surtout pour un ensemble.
+
+\paragraph{Un mini-duel à budget égal.} Pour qu'une seule chose change, le ViT-B/16 CLIP reprend exactement la recette
+d'EVA-02. Avant de lui confier une 3090, nous avons organisé un duel de 30 minutes par modèle sur une 2080 Ti : même
+recette, mêmes 80\,000 images d'entraînement (20 par espèce, deux passages), même validation de 10\,925 images.
+
+\begin{table}[h]
+\centering
+\begin{tabular}{lccc}
+\toprule
+Modèle & Macro-F1 après 40\,000 images & après 80\,000 images & Vitesse (2080 Ti) \\
+\midrule
+EVA-02 Base (ImageNet-22k) & 0{,}405 & \textbf{0{,}530} & 130 images/s \\
+ViT-B/16 CLIP (LAION-2B) & 0{,}345 & 0{,}474 & \textbf{240 images/s} \\
+\bottomrule
+\end{tabular}
+\caption{Mini-duel à budget égal. Les scores sont bas car le budget est minuscule ; seul l'écart compte.}
+\label{tab:duel}
+\end{table}
+
+\paragraph{Lecture du duel.} À nombre d'images égal, EVA-02 apprend plus vite (+5{,}6 points). Mais CLIP est 1{,}85 fois
+plus rapide : à temps de calcul égal, il voit presque deux fois plus d'images. Ce duel ne tranche donc pas, et un budget de
+80\,000 images est très loin des 20 millions d'un vrai entraînement. Il nous apprend deux choses : CLIP n'est pas un
+raccourci évident, et sa recette (copiée d'EVA-02) n'est peut-être pas la meilleure pour lui ; les fine-tunings de CLIP
+utilisent souvent un taux d'apprentissage plus faible.
+
+\paragraph{Un test plus long, sans gaspiller de 3090.} Nous avons lancé le vrai entraînement CLIP pour une nuit, sur une
+carte de nuit, avec les images copiées depuis le stockage réseau (environ 45 minutes). Il s'arrête proprement au bout de
+9\,h\,30, et ses premières epochs se comparent directement à celles d'EVA-02, au même stade du même planning. S'il est au
+niveau, il reprend sur une 3090 là où il s'est arrêté, sans rien perdre ; sinon, nous l'arrêtons.
+
+\section{Ce qui n'a pas marché ou que nous avons écarté}
+
+\begin{table}[h]
+\centering
+\small
+\begin{tabularx}{\textwidth}{lXl}
+\toprule
+Idée & Pourquoi elle a été écartée & Coût \\
+\midrule
+Lecture directe du disque & 75 images/s, cinq jours par expérience & une nuit de baseline \\
+ConvNeXt-V2-Tiny & trois fois plus lent que ConvNeXt-Tiny à taille égale & test de quelques minutes \\
+EVA-02 Large & ne tient pas en mémoire, environ 5\,h par epoch & test de quelques minutes \\
+Logit adjustment $\tau = 1{,}8$ & $-2{,}9$ points sur Kaggle (validation trompeuse) & une soumission \\
+EVA-02 Small & plafonne à 0{,}844, poids nul dans l'ensemble & 17\,h de 3080 \\
+ViT-B ImageNet-21k & même famille qu'EVA-02, n'apporterait rien à l'ensemble & annulé avant de tourner \\
+ConvNeXt-Base 22k & proche de ConvNeXt-Small ; place donnée à CLIP & annulé avant de tourner \\
+TTA miroir pour EVA-02 & +0{,}1 point pour deux fois plus de calcul & une analyse de validation \\
+\bottomrule
+\end{tabularx}
+\caption{Pistes abandonnées. La plupart ont été écartées par un test court, avant de coûter un long entraînement.}
+\end{table}
+
+\paragraph{Une piste en attente.} Le \emph{pseudo-étiquetage} consiste à réentraîner le modèle sur les images du test
+qu'il classe avec une grande confiance, en prenant sa prédiction comme étiquette. Cette technique fait souvent gagner un
+ou deux points sur Kaggle, mais elle utilise les images du test pendant l'entraînement : nous avons demandé au professeur
+si c'est autorisé et ne l'utiliserons pas sans son accord.
+
+\section{Où nous en sommes et la suite}
+
+\begin{table}[h]
+\centering
+\begin{tabular}{llccc}
+\toprule
+Expérience & Pré-entraînement & Val macro-F1 & Val pondérée & Public LB \\
+\midrule
+ConvNeXt-Tiny (baseline), 30 epochs & ImageNet-1k & 0{,}843 & -- & 0{,}827 \\
+\quad + TTA + ajustement $\tau=1{,}8$ & & 0{,}857 & -- & 0{,}798 \\
+ConvNeXt-Small + TTA, 30 epochs & ImageNet-22k & 0{,}873 & 0{,}878 & 0{,}857 \\
+EVA-02 Small, 30 epochs & ImageNet-22k (MIM) & 0{,}844 & 0{,}853 & -- \\
+EVA-02 Base, 20 epochs & ImageNet-22k (MIM) & 0{,}894 & 0{,}900 & 0{,}883 \\
+\midrule
+\textbf{Ensemble EVA-02 B (0{,}7) + ConvNeXt-S (0{,}3)} & & -- & \textbf{0{,}910} & \textbf{0{,}895} \\
+\midrule
+EVA-02 Base prolongé à 40 epochs & & \multicolumn{3}{c}{en cours (RTX 3080)} \\
+ViT-B/16 CLIP & LAION-2B & \multicolumn{3}{c}{en cours (test de nuit, puis 3090)} \\
+\bottomrule
+\end{tabular}
+\caption{Tous les résultats, sur la même validation (25 images par espèce).}
+\label{tab:resultats}
+\end{table}
+
+Le challenge se termine le 9 janvier. Les prochaines étapes :
 \begin{enumerate}
-  \item \textbf{Prolonger EVA-02 Base de 20 epochs}. Son planning de taux d'apprentissage étant déjà descendu à 1\,\%,
-  on repart de ses poids avec un optimiseur neuf et un nouveau cosinus, trois fois moins haut (\texttt{init\_from} dans la
-  config). Le job tourne sur la RTX 3080 grâce à l'accumulation de gradient (fin prévue le 29 décembre).
-  \item \textbf{Un pré-entraînement différent : ViT-B/16 CLIP LAION-2B}, avec exactement la recette d'EVA-02 pour qu'une
-  seule variable change. Un premier entraînement de nuit permet de comparer ses premières epochs à celles d'EVA-02 ; s'il
-  est au niveau, il continue sur 3090. Un modèle pré-entraîné aussi différemment est un bon candidat pour l'ensemble.
-  \item \textbf{Évaluation sans recadrage} (image entière, ou résolution légèrement plus grande) : à tester sur la
-  validation, sans réentraîner.
+  \item intégrer EVA-02 prolongé et, s'il est au niveau, le modèle CLIP dans l'ensemble, avec des poids réglés sur la
+  validation pondérée ;
+  \item tester une évaluation sans recadrage (image entière, ou résolution un peu plus grande), sans réentraîner ;
+  \item choisir les soumissions finales sur la validation pondérée plutôt que sur le seul score public, pour limiter le
+  risque de sur-ajustement au leaderboard.
 \end{enumerate}
-La soumission finale sera l'ensemble des meilleurs modèles, avec des poids réglés sur la validation pondérée. Pour
-limiter le risque de sur-ajustement au leaderboard public, le choix final se fera sur la validation, pas sur le seul
-score public.
 
 \section{Reproduire les résultats}
 
 \begin{itemize}
   \item Index et validation : \texttt{python -m projet\_dl.build\_index} (fichiers \texttt{splits/}).
-  \item Entraînement sur le cluster : \texttt{uv run --no-project submit-slurm.py configs/<experience>.yaml}.
-  \item Soumission : \texttt{sbatch slurm/predict.sbatch configs/<config\_de\_soumission>.yaml}.
-  \item Validation pondérée et poids de l'ensemble : \texttt{python -m projet\_dl.ensemble runs/<run1> [runs/<run2> ...]}.
-  \item Soumission d'ensemble : \texttt{python -m projet\_dl.combine configs/ensemble\_eva\_convnext.yaml}
-  (à partir des 20 meilleures espèces enregistrées par chaque prédiction, option \texttt{save\_topk}).
+  \item Entraînement sur le cluster : \texttt{uv run --no-project submit-slurm.py configs/<experience>.yaml}
+  (config optimale à ce jour : \texttt{configs/eva02\_base.yaml}).
+  \item Soumission d'un modèle : \texttt{sbatch slurm/predict.sbatch configs/<config\_de\_soumission>.yaml}.
+  \item Validation pondérée et poids d'un ensemble : \texttt{python -m projet\_dl.ensemble runs/<run1> runs/<run2>}.
+  \item Soumission d'ensemble : \texttt{python -m projet\_dl.combine configs/ensemble\_eva\_convnext.yaml}.
 \end{itemize}
-Les métriques de chaque epoch, les F1 par espèce et les configs exactes sont dans le dossier \texttt{results/} du dépôt.
+Les métriques de chaque epoch, les F1 par espèce, les analyses d'erreurs et les configs exactes sont dans le dossier
+\texttt{results/} du dépôt.
 
 \end{document}

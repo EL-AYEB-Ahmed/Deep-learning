@@ -1,0 +1,56 @@
+# Expérience 9 — EVA-02 Large (ViT-L, patch 14, 304 M de paramètres), même famille et même pré-entraînement
+# que notre meilleur modèle EVA-02 Base : MIM sur ImageNet-22k puis fine-tuné 22k -> 1k (pas d'iNaturalist).
+# Pourquoi : EVA-02 Base plafonne vers 0,90 ; un modèle 3,5x plus gros est le levier le plus fort qui reste.
+# Pas de mini-duel préalable (décision du 2026-12-29 : 11 jours restants) : la 1re epoch sert de vérification
+# (mémoire, vitesse, macro-F1 comparée à la 1re epoch d'EVA-02 Base = 0,664).
+# Recette = celle d'EVA-02 Base, adaptée à un modèle plus gros :
+#   - 12 epochs seulement (~4 h 30 / epoch estimées sur 3090 -> ~54 h, reprise automatique sur un 2e job)
+#   - LR du backbone 5e-5 (au lieu de 1e-4) et layer decay 0.85 (24 couches au lieu de 12 : 0.8^24 gèlerait le bas)
+#   - drop path 0.2 (au lieu de 0.1), habituel pour un ViT-L
+#   - batch 32 x accumulation 2 = 64 images par mise à jour (comme le Base), pour tenir en mémoire
+# Lancer : uv run --no-project submit-slurm.py configs/eva02_large.yaml
+
+seed: 42
+nepochs: 12
+max_hours: 46.5
+amp: bf16
+
+data:
+  root: /scratch/datasets/2026-iNaturalist
+  train_index: /usr/users/sdim/sdim_14/projet_dl/data/train_index.csv
+  val_split: /usr/users/sdim/sdim_14/projet_dl/splits/val_split.csv
+  classes: /usr/users/sdim/sdim_14/projet_dl/splits/classes.csv
+  img_size: 224
+  mean: [0.48145466, 0.4578275, 0.40821073]   # normalisation CLIP (pretrained_cfg d'EVA-02)
+  std: [0.26862954, 0.26130258, 0.27577711]
+  batch_size: 32        # x grad_accum_steps 2 = 64 images par mise à jour des poids
+  num_workers: 8
+  samples_per_epoch: 1000000
+  stage_fraction: 0.5   # copie de 50 % de chaque classe + toute la val sur le SSD (~35 min)
+
+model:
+  class: TimmModel
+  name: eva02_large_patch14_448.mim_in22k_ft_in22k_in1k   # tag complet obligatoire
+  pretrained: true
+  drop_path_rate: 0.2
+  kwargs:
+    img_size: 224
+
+loss:
+  name: CrossEntropyLoss
+  label_smoothing: 0.1
+
+optim:
+  algo: AdamW
+  lr_backbone: 5.0e-5   # LR de la dernière couche ; la couche k reçoit 5e-5 * 0.85^(L-k)
+  lr_head: 1.0e-3
+  weight_decay: 0.05
+  layer_decay: 0.85
+  grad_accum_steps: 2
+  warmup_epochs: 1
+  min_lr_ratio: 0.01
+
+logging:
+  logdir: /usr/users/sdim/sdim_14/projet_dl/runs
+  run_name: eva02_large
+  log_every: 200

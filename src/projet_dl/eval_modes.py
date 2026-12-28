@@ -12,6 +12,11 @@ Variantes testées, chacune avec et sans miroir (TTA) :
                                                          RandomResizedCrop tire des rapports largeur/hauteur 3/4–4/3)
   3crops    : Resize(224) + 3 carrés le long du grand côté (gauche/centre/droite), logits moyennés
   entier+centre : moyenne des deux premières
+  natif     : image entière, format d'origine conservé, grand côté 238 px (côtés multiples de 14 : 240x180 -> 238x182)
+  natif224  : idem mais petit côté 224 px (240x180 -> 294x224), même échelle des objets que « centre »
+              (les modes natif* demandent un modèle qui accepte une entrée non carrée : EVA-02 avec
+              dynamic_img_size=True, ajouté automatiquement ; un ConvNeXt l'accepte toujours)
+Variantes à calculer : variable d'environnement EVAL_MODES (défaut « centre,entier,3crops »).
 Pour chaque variante : macro-F1 de validation (équilibrée) et pondérée façon test (voir ensemble.py).
 Sauvegarde <run>/val_logits_<variante>.npy (somme des vues, float16, ordre des inodes comme val_logits.npy)
 pour pouvoir régler un ensemble avec la meilleure variante.
@@ -60,12 +65,54 @@ class Views:
             else:       # portrait : haut / centre / bas
                 boxes = [(0, y, s, y + s) for y in (0, (h - s) // 2, h - s)]
             return torch.stack([self.norm(img.crop(b)) for b in boxes])
+        if self.mode in ("natif", "natif224"):
+            w, h = img.size
+            if self.mode == "natif":  # grand côté 238 = 17 x 14
+                scale = 238 / max(w, h)
+            else:                     # petit côté 224 = 16 x 14
+                scale = 224 / min(w, h)
+            nw, nh = (max(14, round(w * scale / 14) * 14), max(14, round(h * scale / 14) * 14))
+            return self.norm(img.resize((nw, nh), resample=3))[None]  # 3 = BICUBIC, comme torchvision
         raise ValueError(self.mode)
+
+
+def logits_variable_size(model, dataset, num_workers, device, amp_dtype, mode, batch=128):
+    """Pour les modes natif* : les images n'ont pas toutes la même forme (paysage / portrait / autres rapports).
+    On les lit une par une et on forme des batchs par forme identique ; l'ordre d'origine est restauré à la fin."""
+    loader = torch.utils.data.DataLoader(dataset, batch_size=None, shuffle=False, num_workers=num_workers,
+                                         pin_memory=True)
+    n = len(dataset)
+    plain, flip = [None] * n, [None] * n
+    groups = {}  # forme -> (indices, tenseurs)
+    t0 = time.time()
+
+    def run(idx, xs):
+        x = torch.cat(xs).to(device, non_blocking=True)
+        lp, lf = model(x).float().cpu(), model(torch.flip(x, dims=[3])).float().cpu()
+        for k, i in enumerate(idx):
+            plain[i], flip[i] = lp[k], lf[k]
+
+    with torch.no_grad(), torch.autocast("cuda", dtype=amp_dtype):
+        for i, (x, _) in enumerate(loader):
+            idx, xs = groups.setdefault(tuple(x.shape), ([], []))
+            idx.append(i)
+            xs.append(x)
+            if len(idx) == batch:
+                run(idx, xs)
+                del groups[tuple(x.shape)]
+            if i % 12800 == 0:
+                logging.info(f"  [{mode}] {i}/{n} ({time.time() - t0:.0f} s, {len(groups)} formes en attente)")
+        for idx, xs in groups.values():
+            run(idx, xs)
+    return torch.stack(plain).numpy(), torch.stack(flip).numpy()
 
 
 def logits_for_mode(model, config, mode, paths, labels, image_dir, device, amp_dtype):
     data_cfg = config["data"]
     views = Views(mode, data_cfg["img_size"], *data.norm_stats(data_cfg))
+    if mode.startswith("natif"):
+        dataset = data.IndexDataset(image_dir, paths, labels, views)
+        return logits_variable_size(model, dataset, data_cfg["num_workers"], device, amp_dtype, mode)
     dataset = data.IndexDataset(image_dir, paths, labels, views)
     loader = torch.utils.data.DataLoader(dataset, batch_size=128, shuffle=False,
                                          num_workers=data_cfg["num_workers"], pin_memory=True)
@@ -89,6 +136,9 @@ def main(config_path, checkpoint=None):
     device = torch.device("cuda")
     amp_dtype = torch.bfloat16 if torch.cuda.is_bf16_supported(including_emulation=False) else torch.float16
     num_classes = data.read_num_classes(config["data"]["classes"])
+    modes = os.environ.get("EVAL_MODES", "centre,entier,3crops").split(",")
+    if any(m.startswith("natif") for m in modes) and config["model"]["name"].startswith("eva"):
+        config["model"].setdefault("kwargs", {})["dynamic_img_size"] = True  # entrée non carrée
     model = predict.load_model(config, checkpoint, num_classes, device)
     logging.info(f"Modèle {config['model']['name']} <- {checkpoint} | GPU {torch.cuda.get_device_name(0)}")
 
@@ -109,7 +159,7 @@ def main(config_path, checkpoint=None):
                         sample_weight=weights)
 
     results = {}
-    for mode in ("centre", "entier", "3crops"):
+    for mode in modes:
         plain, flip = logits_for_mode(model, config, mode, paths, labels, image_dir, device, amp_dtype)
         results[mode] = (plain, flip)
         np.save(run_dir / f"val_logits_{mode}.npy", (plain + flip).astype(np.float16))
@@ -120,14 +170,17 @@ def main(config_path, checkpoint=None):
 
     lines = [f"{'variante':16s} {'sans miroir':>12s} {'avec miroir':>12s} {'avec miroir, pondérée (≈ test)':>32s}"]
     variants = {m: results[m] for m in results}
-    variants["entier+centre"] = tuple(soft(results["entier"][k]) + soft(results["centre"][k]) for k in (0, 1))
-    variants["entier+3crops"] = tuple(soft(results["entier"][k]) + soft(results["3crops"][k]) for k in (0, 1))
+    for a, b in (("entier", "centre"), ("entier", "3crops"), ("natif", "3crops"), ("natif224", "3crops"),
+                 ("natif", "natif224")):
+        if a in results and b in results:
+            variants[f"{a}+{b}"] = tuple(soft(results[a][k]) + soft(results[b][k]) for k in (0, 1))
     for name, (plain, flip) in variants.items():
         both = soft(plain) + soft(flip)
         lines.append(f"{name:16s} {f1(plain):12.4f} {f1(both):12.4f} {f1(both, w_test):32.4f}")
     report = "\n".join(lines)
     print(report)
-    (run_dir / "eval_modes.txt").write_text(report + "\n")
+    out = "eval_modes.txt" if modes == ["centre", "entier", "3crops"] else f"eval_modes_{'_'.join(modes)}.txt"
+    (run_dir / out).write_text(report + "\n")
 
 
 if __name__ == "__main__":

@@ -300,13 +300,11 @@ divise par deux le temps de prédiction.
 \centering
 \begin{tikzpicture}
 \begin{axis}[
-  width=\linewidth, height=6.5cm,
+  width=\linewidth, height=9.5cm,
   xlabel={Epoch (1 million d'images)}, ylabel={Macro-F1 de validation},
-  ymin=0.5, ymax=0.92, xmin=0, xmax=40, xtick distance=5,
-  clip=true, clip mode=individual,
+  ymin=0.3, ymax=0.92, xmin=0, xmax=40, xtick distance=5, ytick distance=0.1,
   grid=major, grid style={gray!25},
-  legend style={at={(0.5,-0.2)}, anchor=north, legend columns=3, font=\footnotesize,
-    draw=gray!50, /tikz/every even column/.append style={column sep=0.8em}},
+  legend pos=south east, legend style={font=\footnotesize},
   legend cell align=left,
 ]
 \addplot[thick, gray] table[x=epoch, y=val_macro_f1, col sep=comma] {donnees/convnext_t_1k.csv};

@@ -1,0 +1,135 @@
+# coding: utf-8
+"""
+Option A : comment présenter l'image au modèle au moment du test ? (sans réentraîner)
+
+    python -m projet_dl.eval_modes config.yaml [checkpoint.pt]
+
+Toutes les images font 240 px de grand côté (en général 240 x 180). L'évaluation actuelle (« centre ») agrandit le
+petit côté à 224 puis coupe un carré central : 25 % de l'image est perdue (12,5 % de chaque côté).
+Variantes testées, chacune avec et sans miroir (TTA) :
+  centre    : Resize(224) + CenterCrop(224)            (actuel)
+  entier    : toute l'image écrasée en 224 x 224        (rien n'est coupé ; déformation vue à l'entraînement,
+                                                         RandomResizedCrop tire des rapports largeur/hauteur 3/4–4/3)
+  3crops    : Resize(224) + 3 carrés le long du grand côté (gauche/centre/droite), logits moyennés
+  entier+centre : moyenne des deux premières
+Pour chaque variante : macro-F1 de validation (équilibrée) et pondérée façon test (voir ensemble.py).
+Sauvegarde <run>/val_logits_<variante>.npy (somme des vues, float16, ordre des inodes comme val_logits.npy)
+pour pouvoir régler un ensemble avec la meilleure variante.
+"""
+
+# Standard imports
+import logging
+import os
+import pathlib
+import sys
+import time
+
+# External imports
+import numpy as np
+import torch
+import torch.utils.data
+import yaml
+from sklearn.metrics import f1_score
+from torchvision import transforms
+
+# Local imports
+from . import data
+from . import ensemble
+from . import predict
+from . import stage_data
+
+
+class Views:
+    """Transforme une image PIL en un tenseur (V, 3, S, S) : les V vues d'une variante."""
+
+    def __init__(self, mode, size, mean, std):
+        self.mode, self.size = mode, size
+        self.norm = transforms.Compose([transforms.ToTensor(), transforms.Normalize(mean, std)])
+
+    def __call__(self, img):
+        s = self.size
+        if self.mode == "centre":
+            return self.norm(transforms.CenterCrop(s)(transforms.Resize(s)(img)))[None]
+        if self.mode == "entier":
+            return self.norm(transforms.Resize((s, s))(img))[None]
+        if self.mode == "3crops":
+            img = transforms.Resize(s)(img)
+            w, h = img.size
+            if w >= h:  # paysage : gauche / centre / droite
+                boxes = [(x, 0, x + s, s) for x in (0, (w - s) // 2, w - s)]
+            else:       # portrait : haut / centre / bas
+                boxes = [(0, y, s, y + s) for y in (0, (h - s) // 2, h - s)]
+            return torch.stack([self.norm(img.crop(b)) for b in boxes])
+        raise ValueError(self.mode)
+
+
+def logits_for_mode(model, config, mode, paths, labels, image_dir, device, amp_dtype):
+    data_cfg = config["data"]
+    views = Views(mode, data_cfg["img_size"], *data.norm_stats(data_cfg))
+    dataset = data.IndexDataset(image_dir, paths, labels, views)
+    loader = torch.utils.data.DataLoader(dataset, batch_size=128, shuffle=False,
+                                         num_workers=data_cfg["num_workers"], pin_memory=True)
+    plain, flip = [], []
+    t0 = time.time()
+    with torch.no_grad(), torch.autocast("cuda", dtype=amp_dtype):
+        for i, (x, _) in enumerate(loader):
+            b, v = x.shape[:2]
+            x = x.flatten(0, 1).to(device, non_blocking=True)
+            plain.append(model(x).float().view(b, v, -1).mean(1).cpu())
+            flip.append(model(torch.flip(x, dims=[3])).float().view(b, v, -1).mean(1).cpu())
+            if i % 100 == 0:
+                logging.info(f"  [{mode}] {min((i + 1) * 128, len(labels))}/{len(labels)} ({time.time() - t0:.0f} s)")
+    return torch.cat(plain).numpy(), torch.cat(flip).numpy()
+
+
+def main(config_path, checkpoint=None):
+    config = yaml.safe_load(open(config_path))
+    run_dir = pathlib.Path(config["logging"]["logdir"]) / config["logging"]["run_name"]
+    checkpoint = checkpoint or str(run_dir / "best_model.pt")
+    device = torch.device("cuda")
+    amp_dtype = torch.bfloat16 if torch.cuda.is_bf16_supported(including_emulation=False) else torch.float16
+    num_classes = data.read_num_classes(config["data"]["classes"])
+    model = predict.load_model(config, checkpoint, num_classes, device)
+    logging.info(f"Modèle {config['model']['name']} <- {checkpoint} | GPU {torch.cuda.get_device_name(0)}")
+
+    # Validation dans l'ordre des inodes (même ordre que calibrate.val_logits / val_logits.npy)
+    data_cfg = config["data"]
+    image_dir = os.path.join(data_cfg["root"], "train")
+    paths, labels = data.read_index(data_cfg["val_split"])
+    rel = [p.decode("utf-8") for p in paths]
+    inode_of = stage_data.list_inodes(image_dir, sorted({p.split("/", 1)[0] for p in rel}))
+    order = np.argsort([inode_of[p] for p in rel])
+    paths, labels = paths[order], labels[order]
+
+    n_train, n_val = ensemble.load_counts()  # effectifs par classe (splits/class_counts.csv)
+    w_test = (n_train / n_val)[labels]  # poids « façon test », comme ensemble.py
+
+    def f1(lg, weights=None):
+        return f1_score(labels, lg.argmax(1), average="macro", labels=range(num_classes), zero_division=0,
+                        sample_weight=weights)
+
+    results = {}
+    for mode in ("centre", "entier", "3crops"):
+        plain, flip = logits_for_mode(model, config, mode, paths, labels, image_dir, device, amp_dtype)
+        results[mode] = (plain, flip)
+        np.save(run_dir / f"val_logits_{mode}.npy", (plain + flip).astype(np.float16))
+
+    def soft(x):  # log-softmax, pour moyenner des variantes à égalité
+        x = x - x.max(1, keepdims=True)
+        return x - np.log(np.exp(x).sum(1, keepdims=True))
+
+    lines = [f"{'variante':16s} {'sans miroir':>12s} {'avec miroir':>12s} {'avec miroir, pondérée (≈ test)':>32s}"]
+    variants = {m: results[m] for m in results}
+    variants["entier+centre"] = tuple(soft(results["entier"][k]) + soft(results["centre"][k]) for k in (0, 1))
+    variants["entier+3crops"] = tuple(soft(results["entier"][k]) + soft(results["3crops"][k]) for k in (0, 1))
+    for name, (plain, flip) in variants.items():
+        both = soft(plain) + soft(flip)
+        lines.append(f"{name:16s} {f1(plain):12.4f} {f1(both):12.4f} {f1(both, w_test):32.4f}")
+    report = "\n".join(lines)
+    print(report)
+    (run_dir / "eval_modes.txt").write_text(report + "\n")
+
+
+if __name__ == "__main__":
+    logging.basicConfig(stream=sys.stdout, level=logging.INFO, format="%(asctime)s %(message)s", datefmt="%H:%M:%S")
+    main(*sys.argv[1:])

@@ -302,23 +302,24 @@ divise par deux le temps de prédiction.
 \begin{axis}[
   width=\linewidth, height=8cm,
   xlabel={Epoch (1 million d'images)}, ylabel={Macro-F1 de validation},
-  ymin=0.5, ymax=0.92, xmin=0, xmax=40, xtick distance=5, ytick distance=0.05,
+  ymin=0.5, ymax=0.92, xmin=0, xmax=30, xtick distance=5, ytick distance=0.05,
   grid=major, grid style={gray!25},
   legend pos=south east, legend style={font=\footnotesize},
   legend cell align=left,
 ]
-\addplot[thick, gray] table[x=epoch, y=val_macro_f1, col sep=comma] {donnees/convnext_t_1k.csv};
+\addplot[thick, black, mark=o, mark size=1.4pt, mark repeat=2] table[x=epoch, y=val_macro_f1, col sep=comma] {donnees/convnext_t_1k.csv};
 \addlegendentry{ConvNeXt-T (1k)}
-\addplot[thick, blue] table[x=epoch, y=val_macro_f1, col sep=comma] {donnees/convnext_s_22k.csv};
-\addlegendentry{ConvNeXt-S (22k)}
-\addplot[thick, orange, dashed] table[x=epoch, y=val_macro_f1, col sep=comma] {donnees/eva02_small.csv};
+\addplot[thick, orange, dashed, mark=diamond*, mark size=1.8pt, mark repeat=2, mark phase=2, mark options={solid}] table[x=epoch, y=val_macro_f1, col sep=comma] {donnees/eva02_small.csv};
 \addlegendentry{EVA-02 Small}
-\addplot[thick, red, mark=*, mark size=1pt] table[x=epoch, y=val_macro_f1, col sep=comma] {donnees/eva02_base.csv};
-\addlegendentry{EVA-02 Base}
-\addplot[very thick, magenta, mark=triangle*, mark size=1.5pt] table[x expr=\thisrow{epoch}+20, y=val_macro_f1, col sep=comma] {donnees/eva02_base_ft40.csv};
-\addlegendentry{EVA-02 Base prolongé}
-\addplot[thick, green!50!black, mark=square*, mark size=1pt] table[x=epoch, y=val_macro_f1, col sep=comma] {donnees/vit_b_clip.csv};
+\addplot[thick, blue, mark=square*, mark size=1.2pt, mark repeat=2] table[x=epoch, y=val_macro_f1, col sep=comma] {donnees/convnext_s_22k.csv};
+\addlegendentry{ConvNeXt-S (22k)}
+\addplot[thick, green!55!black, mark=pentagon*, mark size=1.6pt] table[x=epoch, y=val_macro_f1, col sep=comma] {donnees/vit_b_clip.csv};
 \addlegendentry{ViT-B CLIP (nuit)}
+\addplot[thick, red, mark=*, mark size=1.2pt] table[x=epoch, y=val_macro_f1, col sep=comma] {donnees/eva02_base.csv};
+\addlegendentry{EVA-02 Base}
+\addplot[thick, magenta, densely dotted, forget plot] coordinates {(19,0.8935) (20,0.8723)};
+\addplot[thick, magenta, mark=triangle*, mark size=1.6pt] table[x expr=\thisrow{epoch}+20, y=val_macro_f1, col sep=comma] {donnees/eva02_base_ft40.csv};
+\addlegendentry{EVA-02 Base prolongé}
 \end{axis}
 \end{tikzpicture}
 \caption{Macro-F1 de validation au fil des epochs. EVA-02 Base progresse encore à la fin de son planning ; sa

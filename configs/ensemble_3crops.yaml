@@ -1,0 +1,10 @@
+# Ensemble EVA-02 Base + ConvNeXt-S 22k, prédictions en 3 recadrages (eval_mode 3crops).
+# Poids sur la validation pondérée (ENSEMBLE_LOGITS=3crops python -m projet_dl.ensemble runs/eva02_base runs/convnext_s_in22k) :
+#   EVA 0.9049 | ConvNeXt-S 0.8812 | ensemble 0.7/0.3 : 0.9121 (contre 0.9103 en recadrage central, LB 0.895)
+# Lancer : sbatch slurm/combine.sbatch configs/ensemble_3crops.yaml
+modeles:
+  - topk: /usr/users/sdim/sdim_14/projet_dl/runs/eva02_base/submission_3crops.topk.npz
+    poids: 0.7
+  - topk: /usr/users/sdim/sdim_14/projet_dl/runs/convnext_s_in22k/submission_3crops.topk.npz
+    poids: 0.3
+output: /usr/users/sdim/sdim_14/projet_dl/runs/ensemble/submission_3crops.csv

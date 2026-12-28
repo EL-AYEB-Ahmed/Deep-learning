@@ -1,0 +1,57 @@
+# TEST RAPIDE de la prédiction en 3 recadrages sur un seul dossier du train (~3000 images, une seule espèce,
+# label 0 attendu presque partout). Vérifie que la chaîne tourne avant de lancer le vrai test de nuit.
+# sbatch slurm/predict.sbatch configs/test_predict_3crops.yaml
+seed: 42
+nepochs: 20
+max_hours: 46.5
+amp: bf16
+data:
+  root: /scratch/datasets/2026-iNaturalist
+  train_index: /usr/users/sdim/sdim_14/projet_dl/data/train_index.csv
+  val_split: /usr/users/sdim/sdim_14/projet_dl/splits/val_split.csv
+  classes: /usr/users/sdim/sdim_14/projet_dl/splits/classes.csv
+  img_size: 224
+  mean:
+  - 0.48145466
+  - 0.4578275
+  - 0.40821073
+  std:
+  - 0.26862954
+  - 0.26130258
+  - 0.27577711
+  batch_size: 64
+  num_workers: 8
+  samples_per_epoch: 1000000
+  stage_fraction: 0.5
+model:
+  class: TimmModel
+  name: eva02_base_patch14_448.mim_in22k_ft_in22k_in1k
+  pretrained: true
+  drop_path_rate: 0.1
+  kwargs:
+    img_size: 224
+loss:
+  name: CrossEntropyLoss
+  label_smoothing: 0.1
+optim:
+  algo: AdamW
+  lr_backbone: 0.0001
+  lr_head: 0.001
+  weight_decay: 0.05
+  layer_decay: 0.8
+  warmup_epochs: 1
+  min_lr_ratio: 0.01
+logging:
+  logdir: /usr/users/sdim/sdim_14/projet_dl/runs
+  run_name: eva02_base
+  log_every: 200
+test:
+  image_dir: /scratch/datasets/2026-iNaturalist/train/Abramis brama
+  batch_size: 128
+  num_workers: 8
+  eval_mode: 3crops
+  tta_flip: false
+  logit_adjust_tau: 0.0
+  save_topk: 20
+  output: /usr/users/sdim/sdim_14/projet_dl/runs/eva02_base/test_3crops_petit.csv
+  expected_count: null

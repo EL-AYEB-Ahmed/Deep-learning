@@ -56,7 +56,9 @@ def main(run_dirs):
     labels = None
     for d in run_dirs:
         d = pathlib.Path(d)
-        lg = np.load(d / "val_logits.npy").astype(np.float32) / 2  # 2 vues (TTA) sommées -> moyenne
+        # Variante de présentation de l'image (eval_modes.py) : ENSEMBLE_LOGITS=3crops -> val_logits_3crops.npy
+        name = f"val_logits_{os.environ['ENSEMBLE_LOGITS']}.npy" if os.environ.get("ENSEMBLE_LOGITS") else "val_logits.npy"
+        lg = np.load(d / name).astype(np.float32) / 2  # 2 vues (TTA) sommées -> moyenne
         lab = np.load(d / "val_labels.npy")
         if labels is not None and not np.array_equal(lab, labels):
             raise RuntimeError(f"{d} : images de validation dans un autre ordre")

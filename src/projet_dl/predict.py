@@ -51,11 +51,12 @@ def list_test_images(image_dir):
 class TestDataset(torch.utils.data.Dataset):
     """Renvoie (image, indice, ok). ok=False si l'image est illisible : on ne plante pas sur un fichier corrompu."""
 
-    def __init__(self, image_dir, names, transform, img_size):
+    def __init__(self, image_dir, names, transform, img_size, n_views=1):
         self.image_dir = image_dir
         self.names = np.array([n.encode("utf-8") for n in names])  # bytes : économe en RAM avec plusieurs workers
         self.transform = transform
         self.img_size = img_size
+        self.n_views = n_views
 
     def __len__(self):
         return len(self.names)
@@ -67,7 +68,8 @@ class TestDataset(torch.utils.data.Dataset):
                 img = img.convert("RGB")
             return self.transform(img), idx, True
         except Exception:
-            return torch.zeros(3, self.img_size, self.img_size), idx, False
+            shape = (3, self.img_size, self.img_size) if self.n_views == 1 else (self.n_views, 3, self.img_size, self.img_size)
+            return torch.zeros(shape), idx, False
 
 
 def load_model(config, checkpoint, num_classes, device):
@@ -120,6 +122,9 @@ def test(config, image_dir=None, checkpoint=None):
     expected_count = test_cfg.get("expected_count", EXPECTED_TEST_COUNT)
     # Pour l'ensemble (combine.py) : garder les K meilleures classes et leurs log-probabilités par image
     save_topk = test_cfg.get("save_topk", 0)
+    # Présentation de l'image (voir eval_modes.py) : "centre" (défaut) ou "3crops" (3 carrés le long du grand côté,
+    # logits moyennés : +0,5 pt pour EVA-02 et +0,3 pt pour ConvNeXt-S en validation pondérée)
+    eval_mode = test_cfg.get("eval_mode", "centre")
     img_size = config["data"]["img_size"]
 
     if not os.path.isdir(image_dir):
@@ -137,7 +142,7 @@ def test(config, image_dir=None, checkpoint=None):
     num_classes = data.read_num_classes(config["data"]["classes"])
     logging.info(f"= Modèle : {config['model'].get('name')} <- {checkpoint}")
     model = load_model(config, checkpoint, num_classes, device)
-    logging.info(f"  TTA flip : {tta_flip} | logit adjustment τ = {tau}")
+    logging.info(f"  TTA flip : {tta_flip} | logit adjustment τ = {tau} | présentation : {eval_mode}")
     adjust = None
     if tau:
         from .calibrate import read_log_prior
@@ -148,8 +153,14 @@ def test(config, image_dir=None, checkpoint=None):
     names = list_test_images(image_dir)
     logging.info(f"  {len(names)} fichiers ({time.time() - t0:.0f} s)")
 
-    _, eval_tf = data.build_transforms(img_size, *data.norm_stats(config["data"]))
-    dataset = TestDataset(image_dir, names, eval_tf, img_size)
+    if eval_mode == "centre":
+        _, eval_tf = data.build_transforms(img_size, *data.norm_stats(config["data"]))
+        n_crops = 1
+    else:
+        from .eval_modes import Views
+        eval_tf = Views(eval_mode, img_size, *data.norm_stats(config["data"]))
+        n_crops = 3 if eval_mode == "3crops" else 1
+    dataset = TestDataset(image_dir, names, eval_tf, img_size, n_views=n_crops if eval_mode != "centre" else 1)
     loader = torch.utils.data.DataLoader(
         dataset, batch_size=batch_size, shuffle=False,  # garder l'ordre des inodes
         num_workers=num_workers, pin_memory=use_cuda, prefetch_factor=4 if num_workers > 0 else None,
@@ -165,9 +176,15 @@ def test(config, image_dir=None, checkpoint=None):
     with torch.no_grad(), torch.autocast("cuda", dtype=amp_dtype, enabled=amp_dtype is not None):
         for i, (x, idx, ok) in enumerate(loader):
             x = x.to(device, non_blocking=True)
-            logits = model(x).float()
+            if x.dim() == 5:  # plusieurs vues par image (3crops) : moyenne des logits des vues
+                b, v = x.shape[:2]
+                x = x.flatten(0, 1)
+                fwd = lambda t: model(t).float().view(b, v, -1).mean(1)
+            else:
+                fwd = lambda t: model(t).float()
+            logits = fwd(x)
             if tta_flip:
-                logits = logits + model(torch.flip(x, dims=[3])).float()
+                logits = logits + fwd(torch.flip(x, dims=[3]))
             if adjust is not None:
                 logits = logits - adjust
             preds[idx.numpy()] = logits.argmax(dim=1).cpu().numpy()

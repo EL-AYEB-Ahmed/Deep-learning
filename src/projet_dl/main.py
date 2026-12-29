@@ -139,6 +139,16 @@ def train(config):
         # avec un optimiseur et un planning de LR neufs (définis par cette config).
         # Seulement au premier lancement : ensuite, la reprise se fait depuis last.pt comme d'habitude.
         state = torch.load(config["init_from"], map_location=device, weights_only=True)
+        # Changement de résolution (ex. 224 -> 280 px) : la grille de morceaux passe de 16x16 à 20x20,
+        # les encodages de position absolus sont interpolés (même méthode que timm pour les poids pré-entraînés).
+        own = model.state_dict()
+        for k, v in state.items():
+            if k.endswith("pos_embed") and k in own and v.shape != own[k].shape:
+                from timm.layers import resample_abs_pos_embed
+                n_prefix = v.shape[1] - int(v.shape[1] ** 0.5) ** 2  # jeton [CLS]
+                side = int((own[k].shape[1] - n_prefix) ** 0.5)
+                state[k] = resample_abs_pos_embed(v, (side, side), num_prefix_tokens=n_prefix)
+                logging.info(f"= {k} interpolé : {tuple(v.shape)} -> {tuple(state[k].shape)}")
         model.load_state_dict(state)
         logging.info(f"= INITIALISATION depuis {config['init_from']} (poids seuls, optimiseur et LR neufs)")
 

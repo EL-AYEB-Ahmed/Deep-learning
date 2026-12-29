@@ -1,0 +1,65 @@
+# Expérience 3d — EVA-02 Base prolongé à 280 px (conseil de l'équipe gagnante, 2026-12-29) : epochs 40 -> 50.
+# Remplace la 3e série à 224 px (eva02_base_ft60, annulée après 2 h 30 pour laisser la place).
+# Idée : en réentraînant à 280 px, le modèle découpe l'image en 20x20 morceaux au lieu de 16x16 : chaque morceau couvre
+# une plus petite zone de l'image (détails fins). Différent du test « format d'origine » (rejeté) qui changeait la grille
+# SANS réentraîner. Les encodages de position 16x16 sont interpolés en 20x20 au chargement (main.py, init_from).
+# Départ : meilleurs poids d'eva02_base_ft40 (val 0,9049). Batch 16 x 4 pour tenir sur la RTX 3080 (10 Go).
+# Coût estimé : ~190 min / epoch sur 3080 -> ~32 h. Lancer : uv run --no-project submit-slurm.py configs/eva02_base_ft280.yaml --target 3090-3080
+
+seed: 44              # autre tirage des images copiées et de l'ordre des batchs
+nepochs: 10           # 10 epochs à 280 px (~1,8x plus de calcul par image qu'à 224)
+max_hours: 46.5
+amp: bf16
+init_from: /usr/users/sdim/sdim_14/projet_dl/runs/eva02_base_ft40/best_model.pt
+
+data:
+  root: /scratch/datasets/2026-iNaturalist
+  train_index: /usr/users/sdim/sdim_14/projet_dl/data/train_index.csv
+  val_split: /usr/users/sdim/sdim_14/projet_dl/splits/val_split.csv
+  classes: /usr/users/sdim/sdim_14/projet_dl/splits/classes.csv
+  img_size: 280         # au lieu de 224 : grille 20x20 au lieu de 16x16
+  mean: [0.48145466, 0.4578275, 0.40821073]   # normalisation CLIP (pretrained_cfg d'EVA-02)
+  std: [0.26862954, 0.26130258, 0.27577711]
+  batch_size: 16       # x grad_accum_steps 4 = 64 images par mise à jour (280 px : ~1,8x plus de mémoire)
+  num_workers: 8
+  samples_per_epoch: 1000000
+  stage_fraction: 0.5
+
+model:
+  class: TimmModel
+  name: eva02_base_patch14_448.mim_in22k_ft_in22k_in1k
+  pretrained: false     # inutile de télécharger : les poids viennent de init_from
+  drop_path_rate: 0.1
+  kwargs:
+    img_size: 280
+
+loss:
+  name: CrossEntropyLoss
+  label_smoothing: 0.1
+
+optim:
+  algo: AdamW
+  lr_backbone: 2.0e-5   # 1e-4 / 5
+  lr_head: 2.0e-4
+  weight_decay: 0.05
+  layer_decay: 0.8
+  grad_accum_steps: 4
+  warmup_epochs: 0.5    # la tête est déjà apprise : warmup court
+  min_lr_ratio: 0.01
+
+logging:
+  logdir: /usr/users/sdim/sdim_14/projet_dl/runs
+  run_name: eva02_base_ft280
+  log_every: 200
+
+# Prédiction du test en 3 carrés de 280 px (sans miroir), sur le NAS.
+# Lancer : sbatch slurm/predict_night.sbatch configs/eva02_base_ft280.yaml
+test:
+  image_dir: /mounts/datasets/datasets/2026-iNaturalist/test
+  batch_size: 128
+  num_workers: 8
+  eval_mode: 3crops
+  tta_flip: false
+  logit_adjust_tau: 0.0
+  save_topk: 20
+  output: /usr/users/sdim/sdim_14/projet_dl/runs/eva02_base_ft280/submission_3crops.csv

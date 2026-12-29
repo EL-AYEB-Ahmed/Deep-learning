@@ -1,0 +1,60 @@
+# Expérience 10 — Swin-B (ImageNet-22k), pour DIVERSIFIER l'ensemble (conseil de l'équipe gagnante, 2026-12-29).
+# Famille différente d'EVA-02 (ViT « plat ») et de ConvNeXt (convolutions) : transformer hiérarchique à fenêtres locales.
+# Il se trompera sur d'autres images : c'est ce qui fait gagner un ensemble, même s'il est un peu moins bon seul.
+# Entraîné sur les cartes de NUIT (RTX 5080, gpu_prod_night), sans toucher aux 3090 : 9,4 h par nuit, reprise
+# automatique depuis last.pt la nuit suivante (jobs chaînés avec --dependency).
+# Recette : celle d'EVA-02 Base (label smoothing, layer decay 0.9, AdamW), normalisation ImageNet (celle de Swin).
+# Lancer : sbatch slurm/train_night.sbatch configs/swin_b_in22k.yaml
+
+seed: 42
+nepochs: 15
+max_hours: 9.4        # remplacé par train_night.sbatch (9,4 h) : reprise automatique la nuit suivante
+amp: bf16
+
+data:
+  root: /mounts/datasets/datasets/2026-iNaturalist   # nuit : nœuds sans /scratch, copie depuis le NAS
+  train_index: /usr/users/sdim/sdim_14/projet_dl/data/train_index.csv
+  val_split: /usr/users/sdim/sdim_14/projet_dl/splits/val_split.csv
+  classes: /usr/users/sdim/sdim_14/projet_dl/splits/classes.csv
+  img_size: 224
+  batch_size: 32
+  num_workers: 8
+  samples_per_epoch: 1000000
+  stage_fraction: 0.2   # 20 % du train copié chaque nuit (~1 h depuis le NAS au lieu de ~2 h pour 50 %) ;
+                        # tirage différent à chaque job, donc toutes les images finissent par servir
+
+model:
+  class: TimmModel
+  name: swin_base_patch4_window7_224.ms_in22k_ft_in1k   # tag complet obligatoire
+  pretrained: true
+  drop_path_rate: 0.2
+
+loss:
+  name: CrossEntropyLoss
+  label_smoothing: 0.1
+
+optim:
+  algo: AdamW
+  lr_backbone: 1.0e-4
+  lr_head: 1.0e-3
+  weight_decay: 0.05
+  layer_decay: 0.9     # ~25 niveaux chez Swin : 0.85^25 donnerait ~2e-6 aux premières couches
+  grad_accum_steps: 2
+  warmup_epochs: 1
+  min_lr_ratio: 0.01
+
+logging:
+  logdir: /usr/users/sdim/sdim_14/projet_dl/runs
+  run_name: swin_b_in22k
+  log_every: 200
+
+# Prédiction du test en 3 carrés (sans miroir), sur le NAS : sbatch slurm/predict_night.sbatch <cette config>
+test:
+  image_dir: /mounts/datasets/datasets/2026-iNaturalist/test
+  batch_size: 128
+  num_workers: 8
+  eval_mode: 3crops
+  tta_flip: false
+  logit_adjust_tau: 0.0
+  save_topk: 20
+  output: /usr/users/sdim/sdim_14/projet_dl/runs/swin_b_in22k/submission_3crops.csv

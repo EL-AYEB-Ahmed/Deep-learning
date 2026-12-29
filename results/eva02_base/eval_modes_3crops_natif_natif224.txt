@@ -1,0 +1,7 @@
+variante          sans miroir  avec miroir   avec miroir, pondérée (≈ test)
+3crops                 0.8995       0.8997                           0.9049
+natif                  0.8597       0.8624                           0.8686
+natif224               0.8860       0.8869                           0.8926
+natif+3crops           0.8914       0.8919                           0.8981
+natif224+3crops        0.8976       0.8980                           0.9036
+natif+natif224         0.8849       0.8858                           0.8919

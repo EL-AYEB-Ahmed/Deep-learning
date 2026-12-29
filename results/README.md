@@ -24,6 +24,7 @@ Validation : 25 images par espèce (54 625 images, `splits/val_split.csv`, seed 
 | 9a | Présentation au test : 3 carrés (gauche/centre/droite), EVA-02 B | `configs/eva02_base_3crops.yaml` | — | 0.8997 (TTA) | **0.9049** (centre : 0.8996) | |
 | 9b | idem ConvNeXt-S | `configs/convnext_s_in22k_3crops.yaml` | — | 0.8750 (TTA) | 0.8812 (centre : 0.8780) | |
 | 9c | Image entière écrasée en carré (EVA / ConvNeXt-S) | `src/projet_dl/eval_modes.py` | — | 0.8837 / 0.8577 | 0.8892 / 0.8642 | abandonné |
+| 9d | Image entière au format d'origine, sans réentraînement (EVA-02 B) : natif 238 px / natif224 | `src/projet_dl/eval_modes.py` (EVAL_MODES) | — | 0.8624 / 0.8869 | 0.8686 / 0.8926 (3 carrés : 0.9049) | abandonné |
 | 10 | **Ensemble 0.7/0.3 en 3 carrés** | `configs/ensemble_3crops.yaml` | — | — | **0.9121** | **0.8973** |
 
 Comparaison à epoch égale (val macro-F1) :
@@ -60,3 +61,7 @@ Comparaison à epoch égale (val macro-F1) :
 9. **Test de nuit CLIP** (même recette et planning qu'EVA-02) : 6 pts sous EVA-02 à chaque epoch -> abandonné.
 10. **Présentation de l'image au test** : 3 carrés > carré central (+0,5 EVA, +0,3 ConvNeXt-S, +0,2 ensemble) ;
     l'image entière écrasée perd 1 à 1,4 pt. Détail : `eva02_base/eval_modes.txt`, `convnext_s_in22k/eval_modes.txt`.
+11. **Format d'origine au test** (sans réentraîner) : perd 1,2 pt (petit côté 224) à 3,6 pts (grand côté 238) face aux
+    3 carrés. Le modèle a appris sur des carrés de 16 x 16 morceaux à une échelle donnée : changer la grille ou l'échelle
+    au seul moment du test le perturbe. Il faudrait l'entraîner ainsi, trop coûteux à 11 jours de la fin. Détail :
+    `eva02_base/eval_modes_3crops_natif_natif224.txt`.

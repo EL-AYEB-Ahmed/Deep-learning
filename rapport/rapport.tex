@@ -7,6 +7,8 @@
 \usepackage[margin=2.2cm]{geometry}
 \usepackage{booktabs}
 \usepackage{tabularx}
+\usepackage{float}      % placement [H] : le tableau reste exactement où il est écrit
+\usepackage{adjustbox}  % réduit un tableau trop large à la largeur de la page
 \usepackage{amsmath}
 \usepackage{pgfplots}
 \pgfplotsset{compat=1.17}
@@ -40,13 +42,13 @@ fins, et une validation qui ressemble vraiment au test est indispensable pour pr
 \centering
 \begin{tikzpicture}
 \begin{axis}[
-  height=5.4cm, ybar, bar width=14pt,
+  height=5.6cm, ybar, bar width=12pt,
   ymin=0.78, ymax=0.91, width=\textwidth, ylabel={Score public (macro-F1)},
   symbolic x coords={Baseline, Tau, ConvNeXtS, EVA, Ensemble, Crops, Prolong},
-  xticklabels={{ConvNeXt-T\\ImageNet-1k}, {+ ajustement\\$\tau=1{,}8$}, {ConvNeXt-S\\ImageNet-22k}, {EVA-02 Base\\ImageNet-22k}, {Ensemble\\EVA + ConvNeXt}, {Ensemble\\en 3 carrés}, {+ EVA-02\\prolongé}},
-  xtick=data, x tick label style={align=center, font=\small},
-  nodes near coords, nodes near coords style={font=\small, /pgf/number format/fixed, /pgf/number format/precision=3},
-  grid=major, grid style={gray!20}, enlarge x limits=0.1,
+  xticklabels={{ConvNeXt-T\\(1k)}, {+ ajust.\\$\tau=1{,}8$}, {ConvNeXt-S\\(22k)}, {EVA-02\\Base}, {Ensemble\\EVA+CNX}, {Ensemble\\3 carrés}, {+ EVA-02\\prolongé}},
+  xtick=data, x tick label style={align=center, font=\scriptsize},
+  nodes near coords, nodes near coords style={font=\scriptsize, /pgf/number format/fixed, /pgf/number format/precision=3},
+  grid=major, grid style={gray!20}, enlarge x limits=0.08,
 ]
 \addplot[fill=blue!35, draw=blue!70] coordinates {(Baseline,0.827) (Tau,0.798) (ConvNeXtS,0.857) (EVA,0.8826) (Ensemble,0.895) (Crops,0.8973) (Prolong,0.9082)};
 \end{axis}
@@ -579,10 +581,11 @@ si c'est autorisé et ne l'utiliserons pas sans son accord.
 
 \section{Où nous en sommes et la suite}
 
-\begin{table}[h]
+\begin{table}[H]
 \centering
 \small
 \setlength{\tabcolsep}{5pt}
+\begin{adjustbox}{max width=\linewidth}
 \begin{tabular}{llccc}
 \toprule
 Expérience & Pré-entraînement & Val macro-F1 & Val pondérée & Public LB \\
@@ -600,23 +603,24 @@ ViT-B/16 CLIP, 5 epochs (arrêté) & LAION-2B & 0{,}738 & -- & -- \\
 \textbf{Ensemble EVA-02 prolongé 0{,}6 + EVA-02 0{,}1 + ConvNeXt-S 0{,}3} & & -- & \textbf{0{,}920} & \textbf{0{,}908} \\
 \midrule
 EVA-02 Base prolongé (20 $\to$ 40 epochs), 3 carrés & ImageNet-22k (MIM) & 0{,}910 & 0{,}914 & -- \\
-ConvNeXt-Base, 25 epochs & ImageNet-22k & \multicolumn{3}{c}{en file d'attente} \\
-EVA-02 Base, 3\textsuperscript{e} série (40 $\to$ 60 epochs) & ImageNet-22k (MIM) & \multicolumn{3}{c}{programmé} \\
+EVA-02 Base à 280 px (40 $\to$ 50 epochs) & ImageNet-22k (MIM) & \multicolumn{3}{c}{en cours : 0{,}906 à l'epoch 3/10} \\
+ConvNeXt-Base, 25 epochs & ImageNet-22k & \multicolumn{3}{c}{en cours : 0{,}706 à l'epoch 2/25} \\
+EfficientNetV2-M, 15 epochs (nuits) & ImageNet-21k & \multicolumn{3}{c}{en cours : 0{,}758 à l'epoch 6/15} \\
+Swin-B, 15 epochs (nuits) & ImageNet-22k & \multicolumn{3}{c}{en cours : 0{,}708 à l'epoch 2/15} \\
 EVA-02 Large, 12 epochs (+8) & ImageNet-22k (MIM) & \multicolumn{3}{c}{en file d'attente} \\
 \bottomrule
 \end{tabular}
+\end{adjustbox}
 \caption{Tous les résultats, sur la même validation (25 images par espèce).}
 \label{tab:resultats}
 \end{table}
 
 Le challenge se termine le 9 janvier. Les prochaines étapes :
 \begin{enumerate}
-  \item à la fin de la prolongation d'EVA-02 (29 décembre), la mettre à la place du premier EVA-02 dans l'ensemble (elle le
-  dépasse déjà), avec des poids réglés sur la validation pondérée, et prédire le test en trois carrés ;
-  \item entraîner ConvNeXt-Base (ImageNet-22k), un partenaire convolutif plus fort que ConvNeXt-Small pour l'ensemble ;
-  \item entraîner EVA-02 Large (étape 12) et, si sa courbe monte encore à la fin, le prolonger comme EVA-02 Base ;
-  \item poursuivre EVA-02 Base jusqu'à 60 epochs, puis former l'ensemble final (EVA-02 Large, EVA-02 Base, ConvNeXt), prévu
-  vers le 4--5 janvier ;
+  \item fin d'EVA-02 Base à 280 px et de ConvNeXt-Base (30 décembre), prédiction du test la nuit suivante, nouvel ensemble ;
+  \item fin de Swin-B et d'EfficientNetV2-M (vers le 1\textsuperscript{er}--2 janvier), entraînés sur les cartes de nuit pour
+  apporter des familles de modèles différentes à l'ensemble ;
+  \item fin d'EVA-02 Large (vers le 2--3 janvier) et prolongation si sa courbe monte encore ; ensemble final vers le 4--5 janvier ;
   \item choisir les soumissions finales sur la validation pondérée plutôt que sur le seul score public, pour limiter le
   risque de sur-ajustement au leaderboard.
 \end{enumerate}
@@ -626,10 +630,10 @@ Le challenge se termine le 9 janvier. Les prochaines étapes :
 \begin{itemize}
   \item Index et validation : \texttt{python -m projet\_dl.build\_index} (fichiers \texttt{splits/}).
   \item Entraînement sur le cluster : \texttt{uv run --no-project submit-slurm.py configs/<experience>.yaml}
-  (config optimale à ce jour : \texttt{configs/eva02\_base.yaml}).
+  (meilleur modèle seul à ce jour : \texttt{configs/eva02\_base.yaml} puis \texttt{configs/eva02\_base\_ft40.yaml}).
   \item Soumission d'un modèle : \texttt{sbatch slurm/predict.sbatch configs/<config\_de\_soumission>.yaml}.
   \item Validation pondérée et poids d'un ensemble : \texttt{python -m projet\_dl.ensemble runs/<run1> runs/<run2>}.
-  \item Soumission d'ensemble : \texttt{python -m projet\_dl.combine configs/ensemble\_eva\_convnext.yaml}.
+  \item Soumission d'ensemble : \texttt{python -m projet\_dl.combine configs/ensemble\_ft40\_3crops.yaml} (meilleure soumission à ce jour, 0{,}908).
   \item Variantes de présentation de l'image : \texttt{python -m projet\_dl.eval\_modes configs/eva02\_base.yaml} ;
   prédiction en trois carrés : \texttt{test.eval\_mode: 3crops} dans la config de soumission.
 \end{itemize}

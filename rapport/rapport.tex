@@ -390,7 +390,7 @@ La prolongation tourne ainsi sur la 3080, environ 20\,\% plus lentement, mais av
 \paragraph{Premiers résultats.} Comme attendu avec un taux d'apprentissage qui remonte, la première epoch redescend à
 0{,}872 (contre 0{,}894 à la fin du premier entraînement) : le modèle est « secoué » avant de converger plus bas. Il
 remonte ensuite d'environ 0{,}2 à 0{,}4 point par epoch et \textbf{dépasse le premier entraînement à la 12\textsuperscript{e} epoch}
-(0{,}8965, puis 0{,}900 après 14 epochs sur 20, contre 0{,}8935). L'hypothèse du sous-entraînement est confirmée : il
+(0{,}8965, puis 0{,}903 après 16 epochs sur 20, contre 0{,}8935). L'hypothèse du sous-entraînement est confirmée : il
 reste 7 epochs, pendant lesquelles le taux d'apprentissage redescend, donc la marge de progression continue.
 
 \section{Étape 10 : un pré-entraînement vraiment différent, CLIP}
@@ -535,6 +535,18 @@ vue. Plutôt qu'un mini-duel préalable, qui aurait coûté une nuit sur les dix
 elle sera comparée à celle d'EVA-02 Base (0{,}664). La recette est celle d'EVA-02 Base, avec un taux d'apprentissage deux
 fois plus faible et un \emph{layer decay} de 0{,}85 au lieu de 0{,}8, car le modèle a deux fois plus de couches.
 
+\paragraph{Ne pas perdre de temps dans la file d'attente.} Un job est limité à 48\,h : les 12 epochs (environ 54\,h)
+demandent deux jobs, et la prolongation un troisième. Entre deux jobs, la 3090 est rendue et le suivant peut attendre une
+journée. Nous avons donc soumis \emph{dès le départ} toute la chaîne, chaque job n'étant autorisé à démarrer qu'à la fin du
+précédent (option \texttt{--dependency} de Slurm) : il patiente déjà dans la file et reprend automatiquement au dernier
+checkpoint. Les jobs ne peuvent pas tourner en parallèle, car chacun a besoin des poids appris par le précédent. La
+prolongation est un pari sur le calendrier (il faut ensuite environ 12\,h pour prédire le test) : elle sera annulée si la
+courbe plafonne ou si le temps manque.
+
+\paragraph{Une troisième série pour EVA-02 Base.} Sa prolongation monte encore de 0{,}1 à 0{,}2 point par epoch (0{,}903
+après 16 epochs sur 20). Une troisième série de 20 epochs (40 $\to$ 60), avec un taux d'apprentissage encore un peu plus
+faible et une autre moitié des images, est programmée à sa suite, sur la même RTX 3080 qui serait sinon inutilisée.
+
 \section{Ce qui n'a pas marché ou que nous avons écarté}
 
 \begin{table}[h]
@@ -584,9 +596,10 @@ ViT-B/16 CLIP, 5 epochs (arrêté) & LAION-2B & 0{,}738 & -- & -- \\
 \textbf{Ensemble EVA-02 B (0{,}7) + ConvNeXt-S (0{,}3)} & & -- & \textbf{0{,}910} & \textbf{0{,}895} \\
 \quad \textbf{en 3 carrés au test} & & -- & \textbf{0{,}912} & \textbf{0{,}897} \\
 \midrule
-EVA-02 Base prolongé à 40 epochs & & \multicolumn{3}{c}{en cours (RTX 3080), 0{,}900 après 14 epochs sur 20} \\
+EVA-02 Base prolongé à 40 epochs & & \multicolumn{3}{c}{en cours (RTX 3080), 0{,}903 après 16 epochs sur 20} \\
 ConvNeXt-Base, 25 epochs & ImageNet-22k & \multicolumn{3}{c}{en file d'attente (RTX 3090)} \\
-EVA-02 Large, 12 epochs & ImageNet-22k (MIM) & \multicolumn{3}{c}{en file d'attente (RTX 3090)} \\
+EVA-02 Base, 3\textsuperscript{e} série (40 $\to$ 60 epochs) & & \multicolumn{3}{c}{programmé à la suite (RTX 3080 ou 3090)} \\
+EVA-02 Large, 12 epochs (+8 de prolongation) & ImageNet-22k (MIM) & \multicolumn{3}{c}{en file d'attente (RTX 3090)} \\
 \bottomrule
 \end{tabular}
 \caption{Tous les résultats, sur la même validation (25 images par espèce).}
@@ -599,6 +612,8 @@ Le challenge se termine le 9 janvier. Les prochaines étapes :
   dépasse déjà), avec des poids réglés sur la validation pondérée, et prédire le test en trois carrés ;
   \item entraîner ConvNeXt-Base (ImageNet-22k), un partenaire convolutif plus fort que ConvNeXt-Small pour l'ensemble ;
   \item entraîner EVA-02 Large (étape 12) et, si sa courbe monte encore à la fin, le prolonger comme EVA-02 Base ;
+  \item poursuivre EVA-02 Base jusqu'à 60 epochs, puis former l'ensemble final (EVA-02 Large, EVA-02 Base, ConvNeXt), prévu
+  vers le 4--5 janvier ;
   \item choisir les soumissions finales sur la validation pondérée plutôt que sur le seul score public, pour limiter le
   risque de sur-ajustement au leaderboard.
 \end{enumerate}

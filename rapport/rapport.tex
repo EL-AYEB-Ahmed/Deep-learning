@@ -581,6 +581,8 @@ si c'est autorisé et ne l'utiliserons pas sans son accord.
 
 \begin{table}[h]
 \centering
+\small
+\setlength{\tabcolsep}{5pt}
 \begin{tabular}{llccc}
 \toprule
 Expérience & Pré-entraînement & Val macro-F1 & Val pondérée & Public LB \\
@@ -593,13 +595,13 @@ EVA-02 Base, 20 epochs & ImageNet-22k (MIM) & 0{,}894 & 0{,}900 & 0{,}883 \\
 \midrule
 ViT-B/16 CLIP, 5 epochs (arrêté) & LAION-2B & 0{,}738 & -- & -- \\
 \midrule
-\textbf{Ensemble EVA-02 B (0{,}7) + ConvNeXt-S (0{,}3)} & & -- & \textbf{0{,}910} & \textbf{0{,}895} \\
+\textbf{Ensemble EVA-02 B 0{,}7 + ConvNeXt-S 0{,}3} & & -- & \textbf{0{,}910} & \textbf{0{,}895} \\
 \quad \textbf{en 3 carrés au test} & & -- & \textbf{0{,}912} & \textbf{0{,}897} \\
 \midrule
-EVA-02 Base prolongé à 40 epochs & & \multicolumn{3}{c}{en cours (RTX 3080), 0{,}903 après 16 epochs sur 20} \\
-ConvNeXt-Base, 25 epochs & ImageNet-22k & \multicolumn{3}{c}{en file d'attente (RTX 3090)} \\
-EVA-02 Base, 3\textsuperscript{e} série (40 $\to$ 60 epochs) & & \multicolumn{3}{c}{programmé à la suite (RTX 3080 ou 3090)} \\
-EVA-02 Large, 12 epochs (+8 de prolongation) & ImageNet-22k (MIM) & \multicolumn{3}{c}{en file d'attente (RTX 3090)} \\
+EVA-02 Base prolongé (20 $\to$ 40 epochs) & ImageNet-22k (MIM) & \multicolumn{3}{c}{en cours : 0{,}903 à l'epoch 16/20} \\
+ConvNeXt-Base, 25 epochs & ImageNet-22k & \multicolumn{3}{c}{en file d'attente} \\
+EVA-02 Base, 3\textsuperscript{e} série (40 $\to$ 60 epochs) & ImageNet-22k (MIM) & \multicolumn{3}{c}{programmé} \\
+EVA-02 Large, 12 epochs (+8) & ImageNet-22k (MIM) & \multicolumn{3}{c}{en file d'attente} \\
 \bottomrule
 \end{tabular}
 \caption{Tous les résultats, sur la même validation (25 images par espèce).}

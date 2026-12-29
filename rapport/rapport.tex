@@ -390,7 +390,7 @@ La prolongation tourne ainsi sur la 3080, environ 20\,\% plus lentement, mais av
 \paragraph{Premiers résultats.} Comme attendu avec un taux d'apprentissage qui remonte, la première epoch redescend à
 0{,}872 (contre 0{,}894 à la fin du premier entraînement) : le modèle est « secoué » avant de converger plus bas. Il
 remonte ensuite d'environ 0{,}2 à 0{,}4 point par epoch et \textbf{dépasse le premier entraînement à la 12\textsuperscript{e} epoch}
-(0{,}8965, puis 0{,}898 après 13 epochs sur 20, contre 0{,}8935). L'hypothèse du sous-entraînement est confirmée : il
+(0{,}8965, puis 0{,}900 après 14 epochs sur 20, contre 0{,}8935). L'hypothèse du sous-entraînement est confirmée : il
 reste 7 epochs, pendant lesquelles le taux d'apprentissage redescend, donc la marge de progression continue.
 
 \section{Étape 10 : un pré-entraînement vraiment différent, CLIP}
@@ -487,6 +487,54 @@ encore une fois qu'elle est un bon guide. Comme la prédiction coûte trois fois
 tourne la nuit sur des cartes moins demandées, en lisant le test directement sur le stockage réseau. Avant d'y consacrer une
 nuit, la chaîne a été vérifiée sur un dossier de 3\,075 images.
 
+\paragraph{Deuxième hypothèse : l'image entière, sans la déformer.} Si les trois carrés gagnent parce qu'ils montrent les
+bords, montrer toute l'image d'un coup, dans son format d'origine, devrait faire au moins aussi bien, et en un seul passage
+au lieu de trois. Un transformer comme EVA-02 le permet : il découpe l'image en morceaux de $14 \times 14$ pixels, et une
+image rectangulaire donne simplement une grille rectangulaire ($17 \times 13$ au lieu de $16 \times 16$). Deux tailles ont
+été testées, toujours sans réentraîner : l'image à sa taille d'origine ($238 \times 182$) et l'image agrandie pour que les
+animaux aient la même taille qu'à l'entraînement ($294 \times 224$).
+
+\begin{table}[h]
+\centering
+\begin{tabular}{lc}
+\toprule
+EVA-02 Base, validation pondérée (avec miroir) & Macro-F1 \\
+\midrule
+\textbf{3 carrés} (référence) & \textbf{0{,}905} \\
+Image entière, format d'origine, petit côté 224 ($294 \times 224$) & 0{,}893 \\
+Image entière, format d'origine, taille d'origine ($238 \times 182$) & 0{,}869 \\
+Moyenne des 3 carrés et de l'image entière (224) & 0{,}904 \\
+\bottomrule
+\end{tabular}
+\caption{L'image entière dans son format d'origine, sans réentraînement.}
+\label{tab:natif}
+\end{table}
+
+\paragraph{Résultat : hypothèse rejetée.} L'image entière perd 1{,}2 point (même échelle qu'à l'entraînement) à 3{,}6 points
+(taille d'origine, où les animaux apparaissent plus petits). Le modèle a appris sur une grille carrée de $16 \times 16$
+morceaux, à une échelle donnée : changer la grille et l'échelle au seul moment du test le perturbe davantage que ce que la vue
+complète lui apporte. Les trois carrés, eux, gardent exactement les conditions de l'entraînement. Pour profiter du format
+d'origine, il faudrait entraîner le modèle ainsi dès le départ, ce qui est trop coûteux à dix jours de la fin. Le test a
+coûté 45 minutes sur une petite carte.
+
+\section{Étape 12 : un modèle plus gros, EVA-02 Large}
+\label{sec:large}
+
+\paragraph{Constat.} Toutes les améliorations récentes sont petites (+0{,}2 point pour les trois carrés) et EVA-02 Base,
+même prolongé, approche de son plafond (vers 0{,}90 en validation). Les étapes précédentes ont montré que le pré-entraînement
+et la taille du modèle pèsent plus que les réglages : le levier qui reste est un modèle plus gros de la même famille.
+
+\paragraph{Pourquoi il avait été écarté, et ce qui a changé.} Au début du projet, EVA-02 Large (304 millions de paramètres,
+3{,}5 fois plus qu'EVA-02 Base) ne tenait pas en mémoire avec un batch de 64. L'accumulation de gradient, ajoutée pour la
+prolongation d'EVA-02 Base (étape~\ref{sec:prolongation}), règle ce problème : deux batchs de 32 par mise à jour. Le même
+pré-entraînement (ImageNet-22k, sans iNaturalist) est utilisé.
+
+\paragraph{Le pari et ses limites.} Une epoch coûte environ 4\,h\,30 sur une 3090 : seules 12 epochs tiennent avant la fin du
+challenge, contre 20 puis 40 pour EVA-02 Base. Nous misons sur le fait qu'un modèle plus gros apprend plus vite par image
+vue. Plutôt qu'un mini-duel préalable, qui aurait coûté une nuit sur les dix restantes, sa première epoch sert de test :
+elle sera comparée à celle d'EVA-02 Base (0{,}664). La recette est celle d'EVA-02 Base, avec un taux d'apprentissage deux
+fois plus faible et un \emph{layer decay} de 0{,}85 au lieu de 0{,}8, car le modèle a deux fois plus de couches.
+
 \section{Ce qui n'a pas marché ou que nous avons écarté}
 
 \begin{table}[h]
@@ -498,14 +546,15 @@ Idée & Pourquoi elle a été écartée & Coût \\
 \midrule
 Lecture directe du disque & 75 images/s, cinq jours par expérience & une nuit de baseline \\
 ConvNeXt-V2-Tiny & trois fois plus lent que ConvNeXt-Tiny à taille égale & test de quelques minutes \\
-EVA-02 Large & ne tient pas en mémoire, environ 5\,h par epoch & test de quelques minutes \\
+EVA-02 Large (au début) & batch de 64 trop gros pour la mémoire, environ 5\,h par epoch ; repris plus tard (étape 12) & test de quelques minutes \\
 Logit adjustment $\tau = 1{,}8$ & $-2{,}9$ points sur Kaggle (validation trompeuse) & une soumission \\
 EVA-02 Small & plafonne à 0{,}844, poids nul dans l'ensemble & 17\,h de 3080 \\
 ViT-B ImageNet-21k & même famille qu'EVA-02, n'apporterait rien à l'ensemble & annulé avant de tourner \\
-ConvNeXt-Base 22k & proche de ConvNeXt-Small ; place donnée à CLIP & annulé avant de tourner \\
+ConvNeXt-Base 22k (au début) & place donnée à CLIP ; relancé après l'abandon de CLIP & annulé avant de tourner \\
 TTA miroir pour EVA-02 & +0{,}1 point pour deux fois plus de calcul & une analyse de validation \\
 ViT-B CLIP (LAION-2B) & 6 points sous EVA-02 à chaque epoch, avec la même recette & un mini-duel + une nuit \\
-Image entière au test & $-1$ à $-1{,}4$ point (déformation) & une analyse de validation \\
+Image entière au test, écrasée en carré & $-1$ à $-1{,}4$ point (déformation) & une analyse de validation \\
+Image entière au test, format d'origine & $-1{,}2$ à $-3{,}6$ points (grille et échelle changées) & une analyse de validation \\
 \bottomrule
 \end{tabularx}
 \caption{Pistes abandonnées. La plupart ont été écartées par un test court, avant de coûter un long entraînement.}
@@ -535,8 +584,9 @@ ViT-B/16 CLIP, 5 epochs (arrêté) & LAION-2B & 0{,}738 & -- & -- \\
 \textbf{Ensemble EVA-02 B (0{,}7) + ConvNeXt-S (0{,}3)} & & -- & \textbf{0{,}910} & \textbf{0{,}895} \\
 \quad \textbf{en 3 carrés au test} & & -- & \textbf{0{,}912} & \textbf{0{,}897} \\
 \midrule
-EVA-02 Base prolongé à 40 epochs & & \multicolumn{3}{c}{en cours (RTX 3080), 0{,}898 après 13 epochs sur 20} \\
+EVA-02 Base prolongé à 40 epochs & & \multicolumn{3}{c}{en cours (RTX 3080), 0{,}900 après 14 epochs sur 20} \\
 ConvNeXt-Base, 25 epochs & ImageNet-22k & \multicolumn{3}{c}{en file d'attente (RTX 3090)} \\
+EVA-02 Large, 12 epochs & ImageNet-22k (MIM) & \multicolumn{3}{c}{en file d'attente (RTX 3090)} \\
 \bottomrule
 \end{tabular}
 \caption{Tous les résultats, sur la même validation (25 images par espèce).}
@@ -548,6 +598,7 @@ Le challenge se termine le 9 janvier. Les prochaines étapes :
   \item à la fin de la prolongation d'EVA-02 (29 décembre), la mettre à la place du premier EVA-02 dans l'ensemble (elle le
   dépasse déjà), avec des poids réglés sur la validation pondérée, et prédire le test en trois carrés ;
   \item entraîner ConvNeXt-Base (ImageNet-22k), un partenaire convolutif plus fort que ConvNeXt-Small pour l'ensemble ;
+  \item entraîner EVA-02 Large (étape 12) et, si sa courbe monte encore à la fin, le prolonger comme EVA-02 Base ;
   \item choisir les soumissions finales sur la validation pondérée plutôt que sur le seul score public, pour limiter le
   risque de sur-ajustement au leaderboard.
 \end{enumerate}

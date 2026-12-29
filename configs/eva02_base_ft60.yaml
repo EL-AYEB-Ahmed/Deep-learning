@@ -1,0 +1,52 @@
+# Expérience 3d — 3e série d'EVA-02 Base : epochs 40 -> 60 (2e « warm restart »).
+# La prolongation 20 -> 40 (eva02_base_ft40) a fait passer la macro-F1 de 0.8935 à 0.903 (epoch 16/20) et montait
+# encore d'environ 0.1 à 0.2 point par epoch : on recommence la même opération depuis ses meilleurs poids.
+# Différences avec eva02_base_ft40.yaml : init_from (ft40), LR encore un peu plus faibles (2e-5 / 2e-4), seed 44
+# (autre moitié des images tirée), run_name.
+# Coût : ~27 h sur 3090, ~35 h sur 3080. Soumis avec --dependency=afterok:<job ft40> --target 3090-3080.
+
+seed: 44              # seed différente : autre tirage des images copiées et de l'ordre des batchs
+nepochs: 20           # 20 epochs de plus (40 -> 60 au total)
+max_hours: 46.5
+amp: bf16
+init_from: /usr/users/sdim/sdim_14/projet_dl/runs/eva02_base_ft40/best_model.pt
+
+data:
+  root: /scratch/datasets/2026-iNaturalist
+  train_index: /usr/users/sdim/sdim_14/projet_dl/data/train_index.csv
+  val_split: /usr/users/sdim/sdim_14/projet_dl/splits/val_split.csv
+  classes: /usr/users/sdim/sdim_14/projet_dl/splits/classes.csv
+  img_size: 224
+  mean: [0.48145466, 0.4578275, 0.40821073]   # normalisation CLIP (pretrained_cfg d'EVA-02)
+  std: [0.26862954, 0.26130258, 0.27577711]
+  batch_size: 32       # x grad_accum_steps 2 = 64 images par mise à jour des poids
+  num_workers: 8
+  samples_per_epoch: 1000000
+  stage_fraction: 0.5
+
+model:
+  class: TimmModel
+  name: eva02_base_patch14_448.mim_in22k_ft_in22k_in1k
+  pretrained: false     # inutile de télécharger : les poids viennent de init_from
+  drop_path_rate: 0.1
+  kwargs:
+    img_size: 224
+
+loss:
+  name: CrossEntropyLoss
+  label_smoothing: 0.1
+
+optim:
+  algo: AdamW
+  lr_backbone: 2.0e-5   # 1e-4 / 5
+  lr_head: 2.0e-4
+  weight_decay: 0.05
+  layer_decay: 0.8
+  grad_accum_steps: 2
+  warmup_epochs: 0.5    # la tête est déjà apprise : warmup court
+  min_lr_ratio: 0.01
+
+logging:
+  logdir: /usr/users/sdim/sdim_14/projet_dl/runs
+  run_name: eva02_base_ft60
+  log_every: 200

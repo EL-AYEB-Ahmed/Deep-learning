@@ -1,0 +1,13 @@
+# Ensemble EVA-02 prolongé (40 epochs) + EVA-02 Base (20 epochs) + ConvNeXt-S 22k, prédictions en 3 carrés.
+# Poids réglés sur la validation pondérée (2026-12-29) :
+#   ENSEMBLE_LOGITS=3crops python -m projet_dl.ensemble runs/eva02_base_ft40 runs/eva02_base runs/convnext_s_in22k
+#   EVA-02 prolongé seul 0.9145 | ensemble 0.6 / 0.1 / 0.3 : 0.9202 (ensemble précédent 0.9121 -> public LB 0.8973)
+# Lancer : sbatch slurm/combine.sbatch configs/ensemble_ft40_3crops.yaml
+modeles:
+  - topk: /usr/users/sdim/sdim_14/projet_dl/runs/eva02_base_ft40/submission_3crops.topk.npz
+    poids: 0.6
+  - topk: /usr/users/sdim/sdim_14/projet_dl/runs/eva02_base/submission_3crops.topk.npz
+    poids: 0.1
+  - topk: /usr/users/sdim/sdim_14/projet_dl/runs/convnext_s_in22k/submission_3crops.topk.npz
+    poids: 0.3
+output: /usr/users/sdim/sdim_14/projet_dl/runs/ensemble/submission_ft40_3crops.csv

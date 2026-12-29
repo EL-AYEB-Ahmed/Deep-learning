@@ -1,0 +1,2 @@
+variante          sans miroir  avec miroir   avec miroir, pondérée (≈ test)
+3crops                 0.9099       0.9101                           0.9144

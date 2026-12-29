@@ -18,7 +18,7 @@
 \newcommand{\lecon}[1]{\par\smallskip\noindent\fbox{\parbox{0.97\linewidth}{\textbf{Ce que nous en retenons.} #1}}\par\smallskip}
 
 \title{Challenge iNaturalist (espèces marines) -- 3MD4040\\[4pt]
-\large Démarche expérimentale : comment nous sommes passés de 0{,}827 à 0{,}897}
+\large Démarche expérimentale : comment nous sommes passés de 0{,}827 à 0{,}908}
 \author{Ahmed El Ayeb}
 \date{29 décembre 2026}
 
@@ -31,7 +31,7 @@ Ce rapport raconte la façon dont nous avons abordé le challenge Kaggle du cour
 les hypothèses que nous avons faites, les tests, souvent très courts, qui ont servi à les vérifier, ce qui a marché, ce
 qui a échoué, et ce que chaque étape nous a appris. Le score public est passé de \textbf{0{,}827} (baseline) à
 \textbf{0{,}857} (meilleur pré-entraînement), \textbf{0{,}883} (EVA-02), \textbf{0{,}895} (ensemble de deux modèles)
-puis \textbf{0{,}897} (ensemble qui regarde chaque image en trois carrés).
+puis \textbf{0{,}897} (ensemble qui regarde chaque image en trois carrés) et \textbf{0{,}908} (avec EVA-02 prolongé).
 Deux enseignements reviennent tout au long du travail : le choix du pré-entraînement pèse plus que tous les réglages
 fins, et une validation qui ressemble vraiment au test est indispensable pour prendre de bonnes décisions.
 \end{abstract}
@@ -40,15 +40,15 @@ fins, et une validation qui ressemble vraiment au test est indispensable pour pr
 \centering
 \begin{tikzpicture}
 \begin{axis}[
-  height=5.4cm, ybar, bar width=16pt,
+  height=5.4cm, ybar, bar width=14pt,
   ymin=0.78, ymax=0.91, width=\textwidth, ylabel={Score public (macro-F1)},
-  symbolic x coords={Baseline, Tau, ConvNeXtS, EVA, Ensemble, Crops},
-  xticklabels={{ConvNeXt-T\\ImageNet-1k}, {+ ajustement\\$\tau=1{,}8$}, {ConvNeXt-S\\ImageNet-22k}, {EVA-02 Base\\ImageNet-22k}, {Ensemble\\EVA + ConvNeXt}, {Ensemble\\en 3 carrés}},
+  symbolic x coords={Baseline, Tau, ConvNeXtS, EVA, Ensemble, Crops, Prolong},
+  xticklabels={{ConvNeXt-T\\ImageNet-1k}, {+ ajustement\\$\tau=1{,}8$}, {ConvNeXt-S\\ImageNet-22k}, {EVA-02 Base\\ImageNet-22k}, {Ensemble\\EVA + ConvNeXt}, {Ensemble\\en 3 carrés}, {+ EVA-02\\prolongé}},
   xtick=data, x tick label style={align=center, font=\small},
   nodes near coords, nodes near coords style={font=\small, /pgf/number format/fixed, /pgf/number format/precision=3},
   grid=major, grid style={gray!20}, enlarge x limits=0.1,
 ]
-\addplot[fill=blue!35, draw=blue!70] coordinates {(Baseline,0.827) (Tau,0.798) (ConvNeXtS,0.857) (EVA,0.8826) (Ensemble,0.895) (Crops,0.8973)};
+\addplot[fill=blue!35, draw=blue!70] coordinates {(Baseline,0.827) (Tau,0.798) (ConvNeXtS,0.857) (EVA,0.8826) (Ensemble,0.895) (Crops,0.8973) (Prolong,0.9082)};
 \end{axis}
 \end{tikzpicture}
 \caption{Évolution de notre score sur le leaderboard public. La seule baisse vient d'une « fausse bonne idée »
@@ -596,9 +596,10 @@ EVA-02 Base, 20 epochs & ImageNet-22k (MIM) & 0{,}894 & 0{,}900 & 0{,}883 \\
 ViT-B/16 CLIP, 5 epochs (arrêté) & LAION-2B & 0{,}738 & -- & -- \\
 \midrule
 \textbf{Ensemble EVA-02 B 0{,}7 + ConvNeXt-S 0{,}3} & & -- & \textbf{0{,}910} & \textbf{0{,}895} \\
-\quad \textbf{en 3 carrés au test} & & -- & \textbf{0{,}912} & \textbf{0{,}897} \\
+\quad en 3 carrés au test & & -- & 0{,}912 & 0{,}897 \\
+\textbf{Ensemble EVA-02 prolongé 0{,}6 + EVA-02 0{,}1 + ConvNeXt-S 0{,}3} & & -- & \textbf{0{,}920} & \textbf{0{,}908} \\
 \midrule
-EVA-02 Base prolongé (20 $\to$ 40 epochs) & ImageNet-22k (MIM) & \multicolumn{3}{c}{en cours : 0{,}903 à l'epoch 16/20} \\
+EVA-02 Base prolongé (20 $\to$ 40 epochs), 3 carrés & ImageNet-22k (MIM) & 0{,}910 & 0{,}914 & -- \\
 ConvNeXt-Base, 25 epochs & ImageNet-22k & \multicolumn{3}{c}{en file d'attente} \\
 EVA-02 Base, 3\textsuperscript{e} série (40 $\to$ 60 epochs) & ImageNet-22k (MIM) & \multicolumn{3}{c}{programmé} \\
 EVA-02 Large, 12 epochs (+8) & ImageNet-22k (MIM) & \multicolumn{3}{c}{en file d'attente} \\

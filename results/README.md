@@ -26,6 +26,7 @@ Validation : 25 images par espèce (54 625 images, `splits/val_split.csv`, seed 
 | 9c | Image entière écrasée en carré (EVA / ConvNeXt-S) | `src/projet_dl/eval_modes.py` | — | 0.8837 / 0.8577 | 0.8892 / 0.8642 | abandonné |
 | 9d | Image entière au format d'origine, sans réentraînement (EVA-02 B) : natif 238 px / natif224 | `src/projet_dl/eval_modes.py` (EVAL_MODES) | — | 0.8624 / 0.8869 | 0.8686 / 0.8926 (3 carrés : 0.9049) | abandonné |
 | 10 | **Ensemble 0.7/0.3 en 3 carrés** | `configs/ensemble_3crops.yaml` | — | — | **0.9121** | **0.8973** |
+| 11 | **Ensemble EVA-02 prolongé 0.6 + EVA-02 0.1 + ConvNeXt-S 0.3, 3 carrés** | `configs/ensemble_ft40_3crops.yaml` | — | — | **0.9202** | **0.9082** |
 
 Comparaison à epoch égale (val macro-F1) :
 

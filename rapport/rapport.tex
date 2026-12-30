@@ -564,6 +564,35 @@ courbe monte encore à la fin, la prolongation déjà programmée prendra le rel
 après 16 epochs sur 20). Une troisième série de 20 epochs (40 $\to$ 60), avec un taux d'apprentissage encore un peu plus
 faible et une autre moitié des images, est programmée à sa suite, sur la même RTX 3080 qui serait sinon inutilisée.
 
+\paragraph{Départ plus tôt que prévu.} La 3090 libérée par ConvNeXt-Base a été attribuée à EVA-02 Large le 30 décembre
+à 21\,h, au lieu du 31 au matin. Il avance à 64 images/s sans jamais attendre les données (le processeur suit) : environ
+4\,h\,20 par epoch, soit une fin vers le 1\textsuperscript{er} janvier en début d'après-midi, dans le temps d'un seul job.
+
+\paragraph{Le passage à 280 px a payé.} EVA-02 Base, repris de son meilleur checkpoint à 224 px et entraîné 10 epochs de
+plus en 280 px (positions de l'image interpolées, taux d'apprentissage faible), passe de 0{,}905 à \textbf{0{,}919} en
+validation, et de 0{,}914 à \textbf{0{,}925} en validation pondérée avec 3 carrés. Seul, il dépasse déjà notre meilleur
+ensemble (0{,}920). C'était un conseil reçu d'un autre participant (le partage de connaissances est autorisé) : prolonger l'entraînement en plus haute résolution.
+
+\section{Un bug repéré à temps : les modèles parlaient-ils des mêmes images ?}
+\label{sec:ordre}
+Pour régler un ensemble, on compare ligne à ligne les prédictions de plusieurs modèles sur la validation : la ligne $i$
+doit être la \emph{même image} pour tous. Pour lire le disque plus vite, nos scripts parcourent les images dans l'ordre
+physique du disque (numéros d'inode). Or EfficientNetV2-M, entraîné la nuit sur des nœuds sans copie locale, avait aussi
+été évalué en lisant les images sur le NAS, où cet ordre est différent. Le contrôle prévu dans \texttt{ensemble.py}
+(comparer les étiquettes des lignes) ne pouvait rien voir, car le fichier d'étiquettes avait été recopié d'un autre modèle.
+
+\paragraph{Comment nous l'avons vu.} En préparant l'ajout du modèle d'Urielle, nous avons vérifié l'accord entre chaque
+fichier de prédictions et ses étiquettes : 0{,}90 pour EVA-02, 0{,}87 pour ConvNeXt-S\dots{} et 0{,}0001 pour EfficientNetV2-M.
+Recalculé dans l'ordre du NAS, il retombe à 0{,}85 : diagnostic confirmé. Nous avons aussi vérifié que l'ordre de la copie
+locale est le même sur tous les nœuds (99{,}99\,\% de prédictions identiques ligne à ligne pour un même modèle évalué sur
+deux nœuds différents).
+
+\paragraph{Correction.} L'évaluation lit désormais toujours la copie locale, écrit elle-même les étiquettes et le chemin de
+chaque ligne, et \texttt{ensemble.py} refuse un modèle dont les prédictions ne correspondent pas aux étiquettes. Aucune
+soumission n'était touchée (EfficientNetV2-M n'était encore dans aucun ensemble) ; sans ce contrôle, il serait entré dans
+l'ensemble avec des prédictions mélangées et aurait été jugé inutile à tort. Leçon : vérifier \emph{à chaque fois}
+qu'un fichier de résultats correspond aux bonnes images, et ne jamais recopier à la main un fichier qui sert de contrôle.
+
 \section{Ce qui n'a pas marché ou que nous avons écarté}
 
 \begin{table}[h]
@@ -618,11 +647,11 @@ ViT-B/16 CLIP, 5 epochs (arrêté) & LAION-2B & 0{,}738 & -- & -- \\
 \textbf{Ensemble EVA-02 prolongé 0{,}6 + EVA-02 0{,}1 + ConvNeXt-S 0{,}3} & & -- & \textbf{0{,}920} & \textbf{0{,}908} \\
 \midrule
 EVA-02 Base prolongé (20 $\to$ 40 epochs), 3 carrés & ImageNet-22k (MIM) & 0{,}910 & 0{,}914 & -- \\
-EVA-02 Base à 280 px (40 $\to$ 50 epochs) & ImageNet-22k (MIM) & \multicolumn{3}{c}{en cours : 0{,}906 à l'epoch 3/10} \\
-ConvNeXt-Base, 25 epochs & ImageNet-22k & \multicolumn{3}{c}{en cours : 0{,}706 à l'epoch 2/25} \\
-EfficientNetV2-M, 15 epochs (nuits) & ImageNet-21k & \multicolumn{3}{c}{en cours : 0{,}758 à l'epoch 6/15} \\
-Swin-B, 15 epochs (nuits) & ImageNet-22k & \multicolumn{3}{c}{en cours : 0{,}708 à l'epoch 2/15} \\
-EVA-02 Large, 9 epochs (+8) & ImageNet-22k (MIM) & \multicolumn{3}{c}{en file d'attente (départ le 31/12)} \\
+\textbf{EVA-02 Base à 280 px (40 $\to$ 50 epochs), 3 carrés} & ImageNet-22k (MIM) & \textbf{0{,}919} & \textbf{0{,}925} & -- \\
+ConvNeXt-Base, 25 epochs, 3 carrés & ImageNet-22k & 0{,}876 & 0{,}887 & -- \\
+EfficientNetV2-M, 15 epochs (nuits), 3 carrés & ImageNet-21k & 0{,}839 & 0{,}857 & -- \\
+Swin-B, 15 epochs (nuits) & ImageNet-22k & \multicolumn{3}{c}{en cours : 0{,}810 à l'epoch 8/15} \\
+EVA-02 Large, 9 epochs (+8) & ImageNet-22k (MIM) & \multicolumn{3}{c}{en cours depuis le 30/12 à 21\,h (fin vers le 1\textsuperscript{er} janvier)} \\
 \bottomrule
 \end{tabular}
 \end{adjustbox}
@@ -632,7 +661,11 @@ EVA-02 Large, 9 epochs (+8) & ImageNet-22k (MIM) & \multicolumn{3}{c}{en file d'
 
 Le challenge se termine le 9 janvier. Les prochaines étapes :
 \begin{enumerate}
-  \item fin d'EVA-02 Base à 280 px et de ConvNeXt-Base (30 décembre), prédiction du test la nuit suivante, nouvel ensemble ;
+  \item EVA-02 Base à 280 px et ConvNeXt-Base sont finis (30 décembre) ; leurs prédictions du test tournent la nuit, le
+  nouvel ensemble (cinq modèles de quatre familles) sera calculé le 31 au matin ;
+  \item ajouter le ViT-B ImageNet-21k entraîné par Urielle avec son propre code : il ne coûte qu'une prédiction. Son découpage
+  n'étant pas le nôtre, il a vu à l'entraînement environ 90\,\% de notre validation ; son poids dans l'ensemble sera donc
+  réglé uniquement sur les quelque 5\,500 images de notre validation qu'il n'a jamais vues ;
   \item fin de Swin-B et d'EfficientNetV2-M (vers le 1\textsuperscript{er}--2 janvier), entraînés sur les cartes de nuit pour
   apporter des familles de modèles différentes à l'ensemble ;
   \item fin d'EVA-02 Large (vers le 1\textsuperscript{er} janvier au soir) et prolongation si sa courbe monte encore ; ensemble final vers le 4--5 janvier ;

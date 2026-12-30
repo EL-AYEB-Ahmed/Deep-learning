@@ -1,0 +1,60 @@
+# Expérience 12 — CAFormer-S36 (ImageNet-22k), entraîné par Ulysse sur SON compte DCE, pour diversifier l'ensemble.
+# Famille MetaFormer : convolutions dans les 2 premiers étages, attention dans les 2 derniers (hybride), différente de
+# tout ce que l'ensemble contient déjà (EVA-02, ConvNeXt, EfficientNetV2, Swin, ViT supervisé).
+# 39 M de paramètres, 84,8 % sur ImageNet-1k à 224 px ; normalisation ImageNet (pretrained_cfg de timm, valeurs par défaut).
+# Même recette et même découpage de validation que les autres modèles (sinon les poids d'ensemble seraient faussés).
+# Installation sur un autre compte : bash slurm/setup_coequipier.sh (voir ce script).
+# Lancer : sbatch slurm/train_night.sbatch configs/caformer_s36_in22k.yaml   (cartes de nuit, reprise automatique)
+
+seed: 42
+nepochs: 15
+max_hours: 9.4        # remplacé par train_night.sbatch (9,4 h) : reprise automatique la nuit suivante
+amp: bf16
+
+data:
+  root: /mounts/datasets/datasets/2026-iNaturalist   # nuit : nœuds sans /scratch, copie depuis le NAS
+  train_index: /usr/users/sdim/sdim_14/projet_dl/data/train_index.csv
+  val_split: /usr/users/sdim/sdim_14/projet_dl/splits/val_split.csv
+  classes: /usr/users/sdim/sdim_14/projet_dl/splits/classes.csv
+  img_size: 224
+  batch_size: 32
+  num_workers: 8
+  samples_per_epoch: 1000000
+  stage_fraction: 0.2   # 20 % du train copié chaque nuit (~1 h depuis le NAS au lieu de ~2 h pour 50 %) ;
+                        # tirage différent à chaque job, donc toutes les images finissent par servir
+
+model:
+  class: TimmModel
+  name: caformer_s36.sail_in22k_ft_in1k   # tag complet obligatoire
+  pretrained: true
+  drop_path_rate: 0.2
+
+loss:
+  name: CrossEntropyLoss
+  label_smoothing: 0.1
+
+optim:
+  algo: AdamW
+  lr_backbone: 1.0e-4
+  lr_head: 1.0e-3
+  weight_decay: 0.05
+  layer_decay: 0.95    # ~40 niveaux chez CAFormer-S36 : 0.85 donnerait ~5e-7 aux premières couches
+  grad_accum_steps: 2
+  warmup_epochs: 1
+  min_lr_ratio: 0.01
+
+logging:
+  logdir: /usr/users/sdim/sdim_14/projet_dl/runs
+  run_name: caformer_s36_in22k
+  log_every: 200
+
+# Prédiction du test en 3 carrés (sans miroir), sur le NAS : sbatch slurm/predict_night.sbatch <cette config>
+test:
+  image_dir: /mounts/datasets/datasets/2026-iNaturalist/test
+  batch_size: 128
+  num_workers: 8
+  eval_mode: 3crops
+  tta_flip: false
+  logit_adjust_tau: 0.0
+  save_topk: 20
+  output: /usr/users/sdim/sdim_14/projet_dl/runs/caformer_s36_in22k/submission_3crops.csv

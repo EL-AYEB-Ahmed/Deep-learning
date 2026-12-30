@@ -118,8 +118,9 @@ conserve la répartition naturelle des espèces.
 le planning sont sauvegardés de façon atomique (fichier temporaire puis renommage) ; avant chaque epoch, le programme
 vérifie qu'il aura le temps de la finir. Relancer la même config reprend là où l'entraînement s'était arrêté.
 
-\paragraph{Partager les GPU intelligemment.} Le cluster a peu de RTX 3090 et elles sont très demandées ; notre priorité
-baisse quand nous consommons beaucoup. Nous réservons donc les 3090 aux entraînements longs et envoyons tous les jobs
+\paragraph{Partager les GPU intelligemment.} Le cluster a peu de RTX 3090 et elles sont très demandées. La file
+d'attente fonctionne en « premier arrivé, premier servi » (nous l'avons vérifié dans la configuration de Slurm : aucune
+priorité selon la consommation passée). Par respect pour les autres équipes, nous réservons donc les 3090 aux entraînements longs et envoyons tous les jobs
 courts (prédiction du test, analyses, tests) sur les RTX 2080 Ti. Deux ajouts nous permettent aussi d'utiliser des cartes
 plus petites ou des créneaux de nuit (sections~\ref{sec:prolongation} et~\ref{sec:clip}).
 
@@ -531,8 +532,8 @@ et la taille du modèle pèsent plus que les réglages : le levier qui reste est
 prolongation d'EVA-02 Base (étape~\ref{sec:prolongation}), règle ce problème : deux batchs de 32 par mise à jour. Le même
 pré-entraînement (ImageNet-22k, sans iNaturalist) est utilisé.
 
-\paragraph{Le pari et ses limites.} Une epoch coûte environ 4\,h\,30 sur une 3090 : seules 12 epochs tiennent avant la fin du
-challenge, contre 20 puis 40 pour EVA-02 Base. Nous misons sur le fait qu'un modèle plus gros apprend plus vite par image
+\paragraph{Le pari et ses limites.} Une epoch coûte environ 4\,h\,30 sur une 3090 : 12 epochs étaient prévues au départ,
+contre 20 puis 40 pour EVA-02 Base. Nous misons sur le fait qu'un modèle plus gros apprend plus vite par image
 vue. Plutôt qu'un mini-duel préalable, qui aurait coûté une nuit sur les dix restantes, sa première epoch sert de test :
 elle sera comparée à celle d'EVA-02 Base (0{,}664). La recette est celle d'EVA-02 Base, avec un taux d'apprentissage deux
 fois plus faible et un \emph{layer decay} de 0{,}85 au lieu de 0{,}8, car le modèle a deux fois plus de couches.
@@ -544,6 +545,20 @@ précédent (option \texttt{--dependency} de Slurm) : il patiente déjà dans la
 checkpoint. Les jobs ne peuvent pas tourner en parallèle, car chacun a besoin des poids appris par le précédent. La
 prolongation est un pari sur le calendrier (il faut ensuite environ 12\,h pour prédire le test) : elle sera annulée si la
 courbe plafonne ou si le temps manque.
+
+\paragraph{Ajuster le plan quand la file se bloque.} Toutes les 3090 sont restées occupées par des jobs de 48\,h : le départ
+d'EVA-02 Large a glissé du 29 au 31 décembre. Deux options ont été examinées.
+\begin{itemize}
+  \item \emph{Le faire tourner sur la RTX 3080, libre plus tôt.} Un test mémoire de deux minutes, sur une carte de taille
+  voisine, a tranché : seul un batch de 8 tient (7{,}5\,Go), et la carte est plus lente ; il aurait fini \emph{plus tard}
+  que sur la 3090. Écarté.
+  \item \emph{Passer de 12 à 9 epochs.} 12 epochs (environ 54\,h) demandaient deux jobs, donc une deuxième attente de 3090,
+  qui pouvait durer plus d'une journée. 9 epochs (environ 42\,h) tiennent dans un seul job : fin prévue le
+  1\textsuperscript{er} janvier au lieu du 2 ou 3. Le job n'a pas été annulé (sa configuration, lue au démarrage, a été
+  modifiée), il garde donc sa place dans la file. Retenu.
+\end{itemize}
+On perd trois epochs, mais on gagne un à deux jours, qui servent à prédire le test et à former l'ensemble final. Si la
+courbe monte encore à la fin, la prolongation déjà programmée prendra le relais.
 
 \paragraph{Une troisième série pour EVA-02 Base.} Sa prolongation monte encore de 0{,}1 à 0{,}2 point par epoch (0{,}903
 après 16 epochs sur 20). Une troisième série de 20 epochs (40 $\to$ 60), avec un taux d'apprentissage encore un peu plus
@@ -607,7 +622,7 @@ EVA-02 Base à 280 px (40 $\to$ 50 epochs) & ImageNet-22k (MIM) & \multicolumn{3
 ConvNeXt-Base, 25 epochs & ImageNet-22k & \multicolumn{3}{c}{en cours : 0{,}706 à l'epoch 2/25} \\
 EfficientNetV2-M, 15 epochs (nuits) & ImageNet-21k & \multicolumn{3}{c}{en cours : 0{,}758 à l'epoch 6/15} \\
 Swin-B, 15 epochs (nuits) & ImageNet-22k & \multicolumn{3}{c}{en cours : 0{,}708 à l'epoch 2/15} \\
-EVA-02 Large, 12 epochs (+8) & ImageNet-22k (MIM) & \multicolumn{3}{c}{en file d'attente} \\
+EVA-02 Large, 9 epochs (+8) & ImageNet-22k (MIM) & \multicolumn{3}{c}{en file d'attente (départ le 31/12)} \\
 \bottomrule
 \end{tabular}
 \end{adjustbox}
@@ -620,7 +635,7 @@ Le challenge se termine le 9 janvier. Les prochaines étapes :
   \item fin d'EVA-02 Base à 280 px et de ConvNeXt-Base (30 décembre), prédiction du test la nuit suivante, nouvel ensemble ;
   \item fin de Swin-B et d'EfficientNetV2-M (vers le 1\textsuperscript{er}--2 janvier), entraînés sur les cartes de nuit pour
   apporter des familles de modèles différentes à l'ensemble ;
-  \item fin d'EVA-02 Large (vers le 2--3 janvier) et prolongation si sa courbe monte encore ; ensemble final vers le 4--5 janvier ;
+  \item fin d'EVA-02 Large (vers le 1\textsuperscript{er} janvier au soir) et prolongation si sa courbe monte encore ; ensemble final vers le 4--5 janvier ;
   \item choisir les soumissions finales sur la validation pondérée plutôt que sur le seul score public, pour limiter le
   risque de sur-ajustement au leaderboard.
 \end{enumerate}

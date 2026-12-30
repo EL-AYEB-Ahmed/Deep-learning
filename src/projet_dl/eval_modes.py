@@ -19,7 +19,8 @@ Variantes testées, chacune avec et sans miroir (TTA) :
 Variantes à calculer : variable d'environnement EVAL_MODES (défaut « centre,entier,3crops »).
 Pour chaque variante : macro-F1 de validation (équilibrée) et pondérée façon test (voir ensemble.py).
 Sauvegarde <run>/val_logits_<variante>.npy (somme des vues, float16, ordre des inodes comme val_logits.npy)
-pour pouvoir régler un ensemble avec la meilleure variante, et <run>/val_labels.npy (labels dans le même ordre).
+pour pouvoir régler un ensemble avec la meilleure variante, <run>/val_labels.npy et <run>/val_paths.txt
+(label et chemin de chaque ligne, dans le même ordre).
 La validation est toujours lue sur /scratch quand il existe, même si data.root vise le NAS : l'ordre des lignes
 doit être le même pour tous les modèles de l'ensemble (les inodes du NAS sont dans un autre ordre).
 """
@@ -171,6 +172,14 @@ def main(config_path, checkpoint=None):
                                "les val_logits de ce dossier ne seraient pas comparables. Vérifier avant de relancer.")
     else:
         np.save(labels_path, labels)
+    # val_paths.txt : chemin de l'image de chaque ligne (relatif à train/), pour analyser un sous-ensemble de la
+    # validation sans accès à /scratch (ex. images qu'un modèle de coéquipier n'a pas vues à l'entraînement)
+    paths_path = run_dir / "val_paths.txt"
+    ordered = "".join(rel[i] + "\n" for i in order)
+    if not paths_path.exists():
+        paths_path.write_text(ordered, encoding="utf-8")
+    elif paths_path.read_text(encoding="utf-8") != ordered:
+        raise RuntimeError(f"{paths_path} : autre ordre d'images que cette évaluation ({image_dir})")
 
     n_train, n_val = ensemble.load_counts()  # effectifs par classe (splits/class_counts.csv)
     w_test = (n_train / n_val)[labels]  # poids « façon test », comme ensemble.py

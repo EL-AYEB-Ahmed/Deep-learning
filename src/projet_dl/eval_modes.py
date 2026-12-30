@@ -19,7 +19,9 @@ Variantes testées, chacune avec et sans miroir (TTA) :
 Variantes à calculer : variable d'environnement EVAL_MODES (défaut « centre,entier,3crops »).
 Pour chaque variante : macro-F1 de validation (équilibrée) et pondérée façon test (voir ensemble.py).
 Sauvegarde <run>/val_logits_<variante>.npy (somme des vues, float16, ordre des inodes comme val_logits.npy)
-pour pouvoir régler un ensemble avec la meilleure variante.
+pour pouvoir régler un ensemble avec la meilleure variante, et <run>/val_labels.npy (labels dans le même ordre).
+La validation est toujours lue sur /scratch quand il existe, même si data.root vise le NAS : l'ordre des lignes
+doit être le même pour tous les modèles de l'ensemble (les inodes du NAS sont dans un autre ordre).
 """
 
 # Standard imports
@@ -42,6 +44,9 @@ from . import data
 from . import ensemble
 from . import predict
 from . import stage_data
+
+# Copie locale des nœuds sh et tx00–03 : son ordre d'inodes sert de référence à toutes les val_logits*.npy
+SCRATCH_ROOT = "/scratch/datasets/2026-iNaturalist"
 
 
 class Views:
@@ -142,14 +147,30 @@ def main(config_path, checkpoint=None):
     model = predict.load_model(config, checkpoint, num_classes, device)
     logging.info(f"Modèle {config['model']['name']} <- {checkpoint} | GPU {torch.cuda.get_device_name(0)}")
 
-    # Validation dans l'ordre des inodes (même ordre que calibrate.val_logits / val_logits.npy)
+    # Validation dans l'ordre des inodes de /scratch (même ordre que calibrate.val_logits / val_logits.npy).
+    # Toujours /scratch quand il existe, même si data.root vise le NAS (configs « de nuit ») : les inodes du NAS
+    # sont dans un autre ordre, et ensemble.py associerait des images différentes ligne à ligne
+    # (bug du 2026-12-30 : logits d'EfficientNetV2-M lus sur le NAS). L'ordre /scratch est le même sur sh et tx.
     data_cfg = config["data"]
-    image_dir = os.path.join(data_cfg["root"], "train")
+    root = SCRATCH_ROOT if os.path.isdir(os.path.join(SCRATCH_ROOT, "train")) else data_cfg["root"]
+    if root != data_cfg["root"]:
+        logging.info(f"Validation lue sur {root} (et non {data_cfg['root']}) : même ordre que les autres modèles")
+    image_dir = os.path.join(root, "train")
     paths, labels = data.read_index(data_cfg["val_split"])
     rel = [p.decode("utf-8") for p in paths]
     inode_of = stage_data.list_inodes(image_dir, sorted({p.split("/", 1)[0] for p in rel}))
     order = np.argsort([inode_of[p] for p in rel])
     paths, labels = paths[order], labels[order]
+
+    # val_labels.npy : labels dans l'ordre des lignes des val_logits*.npy du dossier (ensemble.py le compare
+    # entre modèles). Écrit ici plutôt que copié à la main ; s'il existe déjà, il doit être identique.
+    labels_path = run_dir / "val_labels.npy"
+    if labels_path.exists():
+        if not np.array_equal(np.load(labels_path), labels):
+            raise RuntimeError(f"{labels_path} : autre ordre d'images que cette évaluation ({image_dir}) ; "
+                               "les val_logits de ce dossier ne seraient pas comparables. Vérifier avant de relancer.")
+    else:
+        np.save(labels_path, labels)
 
     n_train, n_val = ensemble.load_counts()  # effectifs par classe (splits/class_counts.csv)
     w_test = (n_train / n_val)[labels]  # poids « façon test », comme ensemble.py

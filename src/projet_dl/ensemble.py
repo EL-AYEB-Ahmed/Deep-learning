@@ -60,6 +60,10 @@ def main(run_dirs):
         name = f"val_logits_{os.environ['ENSEMBLE_LOGITS']}.npy" if os.environ.get("ENSEMBLE_LOGITS") else "val_logits.npy"
         lg = np.load(d / name).astype(np.float32) / 2  # 2 vues (TTA) sommées -> moyenne
         lab = np.load(d / "val_labels.npy")
+        acc = float((lg.argmax(1) == lab).mean())
+        if acc < 0.3:  # nos modèles font > 0,8 : un score proche de 0 = lignes des logits et labels désalignées
+            raise RuntimeError(f"{d} : accuracy {acc:.4f} avec val_labels.npy -> logits dans un autre ordre "
+                               "(lus sur le NAS ? labels copiés d'un autre dossier ?)")
         if labels is not None and not np.array_equal(lab, labels):
             raise RuntimeError(f"{d} : images de validation dans un autre ordre")
         labels = lab

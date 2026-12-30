@@ -23,7 +23,9 @@ git switch -c "coequipier-$USER" 2>/dev/null || git switch "coequipier-$USER"
 grep -rl "$OLD" configs slurm submit-slurm.py | xargs -r sed -i "s#$OLD#$NEW#g"
 mkdir -p logs runs data
 git add configs slurm submit-slurm.py
-git commit -qm "Chemins de ce clone ($NEW), compte $USER" || echo "(chemins déjà adaptés)"
+# Commit local seulement : si git ne connaît pas encore l'identité de l'utilisateur, on prend son nom de compte.
+ID=(); git config user.email >/dev/null || ID=(-c user.name="$USER" -c user.email="$USER@$(hostname -d 2>/dev/null || echo dce)")
+git "${ID[@]}" commit -qm "Chemins de ce clone ($NEW), compte $USER" || echo "(chemins déjà adaptés)"
 echo "Chemins adaptés : $(grep -rl "$NEW" configs slurm submit-slurm.py | wc -l) fichiers"
 
 python3 src/projet_dl/make_train_index.py --root /mounts/datasets/datasets/2026-iNaturalist

@@ -1,13 +1,15 @@
 # Expérience 12 — CAFormer-S36 (ImageNet-22k), entraîné par Ulysse sur SON compte DCE, pour diversifier l'ensemble.
 # Famille MetaFormer : convolutions dans les 2 premiers étages, attention dans les 2 derniers (hybride), différente de
 # tout ce que l'ensemble contient déjà (EVA-02, ConvNeXt, EfficientNetV2, Swin, ViT supervisé).
-# 39 M de paramètres, 84,8 % sur ImageNet-1k à 224 px ; normalisation ImageNet (pretrained_cfg de timm, valeurs par défaut).
+# 39 M de paramètres ; normalisation ImageNet (pretrained_cfg de timm, valeurs par défaut).
+# Mesuré le 2026-12-30 (bench_memory, RTX 2080 Ti 10,6 Go, fp16) : batch 32 = 8,3 Go -> tient sur toutes les cartes de nuit ;
+# 102 img/s -> ~2 h 45 par epoch d'1 M d'images sur 2080 Ti (plus rapide sur 5080) : d'où 12 epochs au lieu de 15.
 # Même recette et même découpage de validation que les autres modèles (sinon les poids d'ensemble seraient faussés).
 # Installation sur un autre compte : bash slurm/setup_coequipier.sh (voir ce script).
 # Lancer : sbatch slurm/train_night.sbatch configs/caformer_s36_in22k.yaml   (cartes de nuit, reprise automatique)
 
 seed: 42
-nepochs: 15
+nepochs: 12           # 2080 Ti : ~3 epochs par nuit -> 4 nuits ; 5080 : ~2 nuits
 max_hours: 9.4        # remplacé par train_night.sbatch (9,4 h) : reprise automatique la nuit suivante
 amp: bf16
 

@@ -41,3 +41,14 @@ logging:
   logdir: /usr/users/sdim/sdim_14/projet_dl/runs
   run_name: convnext_b_in22k
   log_every: 100
+
+# Prédiction du test en 3 carrés (sans miroir), sur le NAS : sbatch slurm/predict_night.sbatch configs/convnext_b_in22k.yaml
+test:
+  image_dir: /mounts/datasets/datasets/2026-iNaturalist/test
+  batch_size: 128
+  num_workers: 8
+  eval_mode: 3crops
+  tta_flip: false
+  logit_adjust_tau: 0.0
+  save_topk: 20
+  output: /usr/users/sdim/sdim_14/projet_dl/runs/convnext_b_in22k/submission_3crops.csv

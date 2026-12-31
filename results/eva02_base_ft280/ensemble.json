@@ -1,0 +1,17 @@
+{
+  "modeles": [
+    "eva02_base_ft280",
+    "eva02_base_ft40",
+    "convnext_s_in22k",
+    "convnext_b_in22k",
+    "effnetv2_m_in21k"
+  ],
+  "poids_ensemble": {
+    "eva02_base_ft280": 0.7000000000000001,
+    "eva02_base_ft40": 0.1,
+    "convnext_s_in22k": 0.1,
+    "convnext_b_in22k": 0.1,
+    "effnetv2_m_in21k": 0.0
+  },
+  "val_ponderee": 0.9292
+}

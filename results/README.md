@@ -27,6 +27,10 @@ Validation : 25 images par espèce (54 625 images, `splits/val_split.csv`, seed 
 | 9d | Image entière au format d'origine, sans réentraînement (EVA-02 B) : natif 238 px / natif224 | `src/projet_dl/eval_modes.py` (EVAL_MODES) | — | 0.8624 / 0.8869 | 0.8686 / 0.8926 (3 carrés : 0.9049) | abandonné |
 | 10 | **Ensemble 0.7/0.3 en 3 carrés** | `configs/ensemble_3crops.yaml` | — | — | **0.9121** | **0.8973** |
 | 11 | **Ensemble EVA-02 prolongé 0.6 + EVA-02 0.1 + ConvNeXt-S 0.3, 3 carrés** | `configs/ensemble_ft40_3crops.yaml` | — | — | **0.9202** | **0.9082** |
+| 12 | EVA-02 B à 280 px (reprise du 40 epochs, +10 epochs, 3 carrés) | `configs/eva02_base_ft280.yaml` | 10 | 0.9191 | 0.9253 | |
+| 12a | ConvNeXt-B 22k, 25 epochs, 3 carrés | `configs/convnext_b_in22k.yaml` | 25 | 0.8760 | 0.8871 | 0.8683 |
+| 12b | EfficientNetV2-M 21k, 15 epochs (nuits), 3 carrés | `configs/effnetv2_m_in21k.yaml` | 15 | 0.8387 | 0.8566 | poids 0 dans l'ensemble |
+| 13 | **Ensemble EVA-02 280 px 0.7 + EVA-02 prolongé 0.1 + ConvNeXt-S 0.1 + ConvNeXt-B 0.1, 3 carrés** | `configs/ensemble_ft280_3crops.yaml` | — | — | **0.9292** | **0.9183** |
 
 Comparaison à epoch égale (val macro-F1) :
 

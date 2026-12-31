@@ -20,7 +20,7 @@
 \newcommand{\lecon}[1]{\par\smallskip\noindent\fbox{\parbox{0.97\linewidth}{\textbf{Ce que nous en retenons.} #1}}\par\smallskip}
 
 \title{Challenge iNaturalist (espèces marines) -- 3MD4040\\[4pt]
-\large Démarche expérimentale : comment nous sommes passés de 0{,}827 à 0{,}908}
+\large Démarche expérimentale : comment nous sommes passés de 0{,}827 à 0{,}918}
 \author{Ahmed El Ayeb}
 \date{29 décembre 2026}
 
@@ -33,7 +33,7 @@ Ce rapport raconte la façon dont nous avons abordé le challenge Kaggle du cour
 les hypothèses que nous avons faites, les tests, souvent très courts, qui ont servi à les vérifier, ce qui a marché, ce
 qui a échoué, et ce que chaque étape nous a appris. Le score public est passé de \textbf{0{,}827} (baseline) à
 \textbf{0{,}857} (meilleur pré-entraînement), \textbf{0{,}883} (EVA-02), \textbf{0{,}895} (ensemble de deux modèles)
-puis \textbf{0{,}897} (ensemble qui regarde chaque image en trois carrés) et \textbf{0{,}908} (avec EVA-02 prolongé).
+puis \textbf{0{,}897} (ensemble qui regarde chaque image en trois carrés), \textbf{0{,}908} (avec EVA-02 prolongé) et \textbf{0{,}918} (avec EVA-02 en 280 px et ConvNeXt-B).
 Deux enseignements reviennent tout au long du travail : le choix du pré-entraînement pèse plus que tous les réglages
 fins, et une validation qui ressemble vraiment au test est indispensable pour prendre de bonnes décisions.
 \end{abstract}
@@ -645,10 +645,11 @@ ViT-B/16 CLIP, 5 epochs (arrêté) & LAION-2B & 0{,}738 & -- & -- \\
 \textbf{Ensemble EVA-02 B 0{,}7 + ConvNeXt-S 0{,}3} & & -- & \textbf{0{,}910} & \textbf{0{,}895} \\
 \quad en 3 carrés au test & & -- & 0{,}912 & 0{,}897 \\
 \textbf{Ensemble EVA-02 prolongé 0{,}6 + EVA-02 0{,}1 + ConvNeXt-S 0{,}3} & & -- & \textbf{0{,}920} & \textbf{0{,}908} \\
+\textbf{Ensemble EVA-02 280 px 0{,}7 + EVA-02 prolongé + ConvNeXt-S + ConvNeXt-B (0{,}1 chacun)} & & -- & \textbf{0{,}929} & \textbf{0{,}918} \\
 \midrule
 EVA-02 Base prolongé (20 $\to$ 40 epochs), 3 carrés & ImageNet-22k (MIM) & 0{,}910 & 0{,}914 & -- \\
 \textbf{EVA-02 Base à 280 px (40 $\to$ 50 epochs), 3 carrés} & ImageNet-22k (MIM) & \textbf{0{,}919} & \textbf{0{,}925} & -- \\
-ConvNeXt-Base, 25 epochs, 3 carrés & ImageNet-22k & 0{,}876 & 0{,}887 & -- \\
+ConvNeXt-Base, 25 epochs, 3 carrés & ImageNet-22k & 0{,}876 & 0{,}887 & 0{,}868 \\
 EfficientNetV2-M, 15 epochs (nuits), 3 carrés & ImageNet-21k & 0{,}839 & 0{,}857 & -- \\
 Swin-B, 15 epochs (nuits) & ImageNet-22k & \multicolumn{3}{c}{en cours : 0{,}810 à l'epoch 8/15} \\
 EVA-02 Large, 9 epochs (+8) & ImageNet-22k (MIM) & \multicolumn{3}{c}{en cours depuis le 30/12 à 21\,h (fin vers le 1\textsuperscript{er} janvier)} \\
@@ -681,7 +682,7 @@ Le challenge se termine le 9 janvier. Les prochaines étapes :
   (meilleur modèle seul à ce jour : \texttt{configs/eva02\_base.yaml} puis \texttt{configs/eva02\_base\_ft40.yaml}).
   \item Soumission d'un modèle : \texttt{sbatch slurm/predict.sbatch configs/<config\_de\_soumission>.yaml}.
   \item Validation pondérée et poids d'un ensemble : \texttt{python -m projet\_dl.ensemble runs/<run1> runs/<run2>}.
-  \item Soumission d'ensemble : \texttt{python -m projet\_dl.combine configs/ensemble\_ft40\_3crops.yaml} (meilleure soumission à ce jour, 0{,}908).
+  \item Soumission d'ensemble : \texttt{python -m projet\_dl.combine configs/ensemble\_ft280\_3crops.yaml} (meilleure soumission à ce jour, 0{,}918).
   \item Variantes de présentation de l'image : \texttt{python -m projet\_dl.eval\_modes configs/eva02\_base.yaml} ;
   prédiction en trois carrés : \texttt{test.eval\_mode: 3crops} dans la config de soumission.
 \end{itemize}

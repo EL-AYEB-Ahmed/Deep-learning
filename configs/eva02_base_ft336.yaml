@@ -1,7 +1,8 @@
 # Expérience 3e — EVA-02 Base monté à 336 px (grille 24x24), en repartant du meilleur modèle à 280 px (val 0,919).
 # Suite de 224 -> 280 px (+1,4 point seul). Cartes de NUIT uniquement (5080, 16 Go ; les 3090 sont en maintenance) :
 #   sbatch --exclude=tx[00-16] slurm/train_night.sbatch configs/eva02_base_ft336.yaml   (une nuit après l'autre)
-# Batch et nombre d'epochs à confirmer par bench_memory (31/12). LR plus faible qu'à 280 px : le modèle est déjà fin.
+# bench_memory (31/12, RTX 5080) : batch 32 = 12,8 Go réservés, ~135 img/s -> 5080 seulement (11 Go des 2080 Ti trop justes).
+# 12 epochs de 500 000 images ≈ 2 nuits. LR plus faible qu'à 280 px : le modèle est déjà fin.
 
 seed: 49              # autre tirage des images copiées et de l'ordre des batchs
 nepochs: 12
@@ -17,8 +18,8 @@ data:
   img_size: 336
   mean: [0.48145466, 0.4578275, 0.40821073]   # normalisation CLIP (pretrained_cfg d'EVA-02)
   std: [0.26862954, 0.26130258, 0.27577711]
-  batch_size: 16
-  night_batch_size: 16   # lu par train_night.sbatch (x accumulation = 64 images par mise à jour)
+  batch_size: 32
+  night_batch_size: 32   # lu par train_night.sbatch : 32 x 2 = 64 images par mise à jour
   num_workers: 8
   samples_per_epoch: 500000   # epochs courtes : moins de temps perdu à l'arrêt de fin de nuit
   stage_fraction: 0.2
@@ -41,7 +42,7 @@ optim:
   lr_head: 1.0e-4
   weight_decay: 0.05
   layer_decay: 0.8
-  grad_accum_steps: 4
+  grad_accum_steps: 2
   warmup_epochs: 0.3
   min_lr_ratio: 0.01
 

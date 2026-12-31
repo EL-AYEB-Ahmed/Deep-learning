@@ -566,7 +566,13 @@ faible et une autre moitié des images, est programmée à sa suite, sur la mêm
 
 \paragraph{Départ plus tôt que prévu.} La 3090 libérée par ConvNeXt-Base a été attribuée à EVA-02 Large le 30 décembre
 à 21\,h, au lieu du 31 au matin. Il avance à 64 images/s sans jamais attendre les données (le processeur suit) : environ
-4\,h\,20 par epoch, soit une fin vers le 1\textsuperscript{er} janvier en début d'après-midi, dans le temps d'un seul job.
+4\,h\,25 par epoch, soit une fin vers le 1\textsuperscript{er} janvier en début d'après-midi, dans le temps d'un seul job.
+
+\paragraph{Premier résultat.} Après une seule epoch, EVA-02 Large atteint \textbf{0{,}732} de macro-F1 en validation,
+contre 0{,}664 pour EVA-02 Base au même stade : 7 points d'avance, avec la même recette. Le pari du modèle plus gros se
+confirme dès le début. Sa prolongation (+8 epochs) attend dans la file depuis le 29 décembre : la file étant servie dans
+l'ordre d'arrivée, elle passera avant tous les jobs soumis depuis et devrait reprendre la même carte dès la fin du premier
+job. Seule perte entre les deux : environ une heure, pour recopier les images sur le disque local du nœud.
 
 \paragraph{Le passage à 280 px a payé.} EVA-02 Base, repris de son meilleur checkpoint à 224 px et entraîné 10 epochs de
 plus en 280 px (positions de l'image interpolées, taux d'apprentissage faible), passe de 0{,}905 à \textbf{0{,}919} en
@@ -651,8 +657,8 @@ EVA-02 Base prolongé (20 $\to$ 40 epochs), 3 carrés & ImageNet-22k (MIM) & 0{,
 \textbf{EVA-02 Base à 280 px (40 $\to$ 50 epochs), 3 carrés} & ImageNet-22k (MIM) & \textbf{0{,}919} & \textbf{0{,}925} & -- \\
 ConvNeXt-Base, 25 epochs, 3 carrés & ImageNet-22k & 0{,}876 & 0{,}887 & 0{,}868 \\
 EfficientNetV2-M, 15 epochs (nuits), 3 carrés & ImageNet-21k & 0{,}839 & 0{,}857 & -- \\
-Swin-B, 15 epochs (nuits) & ImageNet-22k & \multicolumn{3}{c}{en cours : 0{,}810 à l'epoch 8/15} \\
-EVA-02 Large, 9 epochs (+8) & ImageNet-22k (MIM) & \multicolumn{3}{c}{en cours depuis le 30/12 à 21\,h (fin vers le 1\textsuperscript{er} janvier)} \\
+Swin-B, 15 epochs (nuits) & ImageNet-22k & \multicolumn{3}{c}{en cours : 0{,}832 à l'epoch 10/15} \\
+EVA-02 Large, 9 epochs (+8) & ImageNet-22k (MIM) & \multicolumn{3}{c}{en cours : 0{,}732 à l'epoch 1/9 (EVA-02 Base : 0{,}664)} \\
 \bottomrule
 \end{tabular}
 \end{adjustbox}
@@ -662,14 +668,17 @@ EVA-02 Large, 9 epochs (+8) & ImageNet-22k (MIM) & \multicolumn{3}{c}{en cours d
 
 Le challenge se termine le 9 janvier. Les prochaines étapes :
 \begin{enumerate}
-  \item EVA-02 Base à 280 px et ConvNeXt-Base sont finis (30 décembre) ; leurs prédictions du test tournent la nuit, le
-  nouvel ensemble (cinq modèles de quatre familles) sera calculé le 31 au matin ;
+  \item fait le 31 décembre : ensemble EVA-02 280 px + EVA-02 prolongé + ConvNeXt-S + ConvNeXt-B, \textbf{0{,}918} au public
+  LB (validation pondérée 0{,}929 ; l'écart d'environ 1 point est stable d'une soumission à l'autre) ;
   \item ajouter le ViT-B ImageNet-21k entraîné par Urielle avec son propre code : il ne coûte qu'une prédiction. Son découpage
   n'étant pas le nôtre, il a vu à l'entraînement environ 90\,\% de notre validation ; son poids dans l'ensemble sera donc
   réglé uniquement sur les quelque 5\,500 images de notre validation qu'il n'a jamais vues ;
-  \item fin de Swin-B et d'EfficientNetV2-M (vers le 1\textsuperscript{er}--2 janvier), entraînés sur les cartes de nuit pour
-  apporter des familles de modèles différentes à l'ensemble ;
-  \item fin d'EVA-02 Large (vers le 1\textsuperscript{er} janvier au soir) et prolongation si sa courbe monte encore ; ensemble final vers le 4--5 janvier ;
+  \item fin de Swin-B (cinquième nuit, le 31 décembre), entraîné sur les cartes de nuit pour apporter une famille de modèles
+  différente ; EfficientNetV2-M, fini, a reçu un poids nul : un modèle trop faible n'aide pas, même d'une autre famille ;
+  \item fin d'EVA-02 Large (1\textsuperscript{er} janvier après-midi), prédiction du test sur une carte de nuit (pas sur
+  la 3090, qui enchaîne directement sur la prolongation), nouvel ensemble ; fin de la prolongation vers le 3 janvier ;
+  \item ensemble final vers le 7--8 janvier, avec tous les modèles utiles (poids réglés sur la validation pondérée, un
+  modèle inutile recevant un poids nul) ;
   \item choisir les soumissions finales sur la validation pondérée plutôt que sur le seul score public, pour limiter le
   risque de sur-ajustement au leaderboard.
 \end{enumerate}

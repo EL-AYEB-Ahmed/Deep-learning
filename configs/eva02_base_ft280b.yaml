@@ -1,0 +1,63 @@
+# Expérience 3f — 2e EVA-02 Base à 280 px : même recette qu'eva02_base_ft280 (départ eva02_base_ft40), autre graine
+# (autres images copiées, autre ordre) : un « frère » du meilleur modèle, pour que l'ensemble moyenne deux tirages.
+# Cartes de NUIT uniquement (5080) : sbatch --exclude=tx[00-16] slurm/train_night.sbatch configs/eva02_base_ft280b.yaml
+# Batch et nombre d'epochs à confirmer par bench_memory (31/12).
+
+seed: 48              # autre tirage des images copiées et de l'ordre des batchs
+nepochs: 16
+max_hours: 9.4        # remplacé par train_night.sbatch
+amp: bf16
+init_from: /usr/users/sdim/sdim_14/projet_dl/runs/eva02_base_ft40/best_model.pt
+
+data:
+  root: /mounts/datasets/datasets/2026-iNaturalist   # nuit : nœuds sans /scratch, copie depuis le NAS
+  train_index: /usr/users/sdim/sdim_14/projet_dl/data/train_index.csv
+  val_split: /usr/users/sdim/sdim_14/projet_dl/splits/val_split.csv
+  classes: /usr/users/sdim/sdim_14/projet_dl/splits/classes.csv
+  img_size: 280
+  mean: [0.48145466, 0.4578275, 0.40821073]   # normalisation CLIP (pretrained_cfg d'EVA-02)
+  std: [0.26862954, 0.26130258, 0.27577711]
+  batch_size: 16
+  night_batch_size: 16   # lu par train_night.sbatch (x accumulation = 64 images par mise à jour)
+  num_workers: 8
+  samples_per_epoch: 500000   # epochs courtes : moins de temps perdu à l'arrêt de fin de nuit
+  stage_fraction: 0.2
+
+model:
+  class: TimmModel
+  name: eva02_base_patch14_448.mim_in22k_ft_in22k_in1k
+  pretrained: false     # inutile de télécharger : les poids viennent de init_from
+  drop_path_rate: 0.1
+  kwargs:
+    img_size: 280
+
+loss:
+  name: CrossEntropyLoss
+  label_smoothing: 0.1
+
+optim:
+  algo: AdamW
+  lr_backbone: 2.0e-5
+  lr_head: 2.0e-4
+  weight_decay: 0.05
+  layer_decay: 0.8
+  grad_accum_steps: 4
+  warmup_epochs: 0.5
+  min_lr_ratio: 0.01
+
+logging:
+  logdir: /usr/users/sdim/sdim_14/projet_dl/runs
+  run_name: eva02_base_ft280b
+  log_every: 200
+
+# Prédiction du test en 3 carrés de 280 px (sans miroir), sur le NAS.
+# Lancer : sbatch --exclude=tx[00-16] slurm/predict_night.sbatch configs/eva02_base_ft280b.yaml
+test:
+  image_dir: /mounts/datasets/datasets/2026-iNaturalist/test
+  batch_size: 128
+  num_workers: 8
+  eval_mode: 3crops
+  tta_flip: false
+  logit_adjust_tau: 0.0
+  save_topk: 20
+  output: /usr/users/sdim/sdim_14/projet_dl/runs/eva02_base_ft280b/submission_3crops.csv

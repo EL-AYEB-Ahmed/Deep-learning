@@ -3,7 +3,8 @@
 # les images sont copiées depuis le NAS (~1180 fichiers/s, mesuré par bench_io) vers le SSD du nœud.
 # Utilise la MÊME config et le MÊME dossier de run que l'entraînement sur 3090 : le job suivant (3090)
 # reprend automatiquement depuis last.pt. Seuls changent, pour ce job : la source des images (NAS),
-# la fraction copiée (selon la place libre), batch 32 x 2 (accumulation, 64 ne tient pas sur 11 Go) et max_hours.
+# la fraction copiée (selon la place libre), batch 32 x 2 (accumulation, 64 ne tient pas sur 11 Go ; data.night_batch_size
+# pour un batch plus petit) et max_hours.
 # Usage : sbatch slurm/train_night.sbatch configs/vit_b_clip_laion2b.yaml
 #SBATCH --job-name=night
 #SBATCH --partition=gpu_prod_night
@@ -40,11 +41,14 @@ c = yaml.safe_load(open(src))
 frac = min(c["data"].get("stage_fraction", 0.5), (free_gb - 12) / 188)
 if frac < 0.1:
     sys.exit(f"ERREUR : seulement {free_gb:.0f} Go libres dans $TMPDIR, trop peu pour copier 10 % du train")
-c["data"].update(root=nas, stage_fraction=round(frac, 3), batch_size=32)
-c["optim"]["grad_accum_steps"] = 2      # 32 x 2 = 64 images par mise à jour, comme le run 3090
+# Batch de nuit : 32 par défaut ; data.night_batch_size pour les grandes résolutions (16 Go des 5080).
+# L'accumulation garde 64 images par mise à jour des poids, comme le run 3090.
+bs = int(c["data"].get("night_batch_size", 32))
+c["data"].update(root=nas, stage_fraction=round(frac, 3), batch_size=bs)
+c["optim"]["grad_accum_steps"] = max(1, 64 // bs)
 c["max_hours"] = 9.4
 yaml.safe_dump(c, open(out, "w"), sort_keys=False, allow_unicode=True)
-print(f"Config de nuit : {free_gb:.0f} Go libres -> stage_fraction {frac:.3f}, batch 32 x 2, max_hours 9.4, images du NAS")
+print(f"Config de nuit : {free_gb:.0f} Go libres -> stage_fraction {frac:.3f}, batch {bs} x {max(1, 64 // bs)}, max_hours 9.4, images du NAS")
 PY
 cp $TMPDIR/config_night.yaml $PROJECT_DIR/logs/night_${SLURM_JOB_ID}_config.yaml
 echo "Entraînement : $(date)"

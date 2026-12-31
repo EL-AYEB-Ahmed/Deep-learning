@@ -591,6 +591,20 @@ concernés non plus. Le risque porte uniquement sur la suite : la prolongation, 
 raccourcirons ou annulerons la troisième série ; continuer sur les cartes de nuit (16~Go) est une solution de secours,
 plus lente et dont la mémoire reste à vérifier.
 
+\paragraph{Ce que la maintenance peut coûter.} Le 31 décembre à 22\,h, aucune 3090 n'avait encore été remise en
+service ; les nœuds libérés attendent leur mise à jour, sans doute après les fêtes. Tant que le Large tourne
+(fin le 1\textsuperscript{er} janvier vers 13\,h\,40), elle ne coûte rien. Ensuite, tout dépend de la date de retour :
+\begin{itemize}
+  \item retour le 2 janvier : environ 20\,h de retard, la prolongation finit vers le 4 et sa prédiction est prête le 4--5
+  janvier ; la troisième série est raccourcie ou annulée ;
+  \item retour le 4 janvier : prolongation finie vers le 5 au soir, prédiction le 6, juste avant la date butoir ;
+  troisième série annulée.
+\end{itemize}
+Sont à l'abri dans tous les cas : EVA-02 Large à 9 epochs (prédiction sur une 5080 de nuit, en un seul job), Swin-B,
+EVA-02 Base 336~px et le second EVA-02 Base 280~px, qui tournent sur les cartes de nuit. Si aucune 3090 n'est revenue
+le 2 janvier au matin, le plan de secours est de poursuivre la prolongation du Large sur les 5080 de nuit, plus rapides
+que prévu, après un test de mémoire et de vitesse de quelques minutes.
+
 \paragraph{Occuper les cartes de nuit en parallèle.} Pendant que le Large occupe la seule 3090 disponible, nous
 n'utilisions qu'une ou deux de nos quatre places sur les cartes de nuit. Deux entraînements courts y ont été ajoutés le
 31 décembre, tous deux à partir de notre meilleure famille :

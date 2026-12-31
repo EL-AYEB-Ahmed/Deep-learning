@@ -573,7 +573,8 @@ contre 0{,}664 pour EVA-02 Base au même stade : 7 points d'avance, avec la mêm
 confirme dès le début. Sa prolongation (+8 epochs) attend dans la file depuis le 29 décembre : la file étant servie dans
 l'ordre d'arrivée, elle passera avant tous les jobs soumis depuis et devrait reprendre la même carte dès la fin du premier
 job. Seule perte entre les deux : environ une heure, pour recopier les images sur le disque local du nœud.
-L'avance se maintient : 0{,}806 puis 0{,}834 après deux et trois epochs, contre 0{,}738 et 0{,}766 pour EVA-02 Base.
+L'avance se maintient : 0{,}806, 0{,}834, 0{,}853 puis 0{,}872 après deux à cinq epochs, contre 0{,}738, 0{,}766 et
+0{,}785 pour EVA-02 Base après deux à quatre epochs ; il gagne encore environ deux points par epoch.
 
 \paragraph{Réserver la suite à l'avance.} Pour la même raison, une troisième série (+8 epochs à partir de la
 prolongation, taux d'apprentissage un peu plus faible) a été soumise dès le 31 décembre, avec l'ordre de ne démarrer
@@ -589,6 +590,24 @@ concernés non plus. Le risque porte uniquement sur la suite : la prolongation, 
 3090 remise en service. Si l'attente dure (période des fêtes), nous garderons la version à 9 epochs pour l'ensemble et
 raccourcirons ou annulerons la troisième série ; continuer sur les cartes de nuit (16~Go) est une solution de secours,
 plus lente et dont la mémoire reste à vérifier.
+
+\paragraph{Occuper les cartes de nuit en parallèle.} Pendant que le Large occupe la seule 3090 disponible, nous
+n'utilisions qu'une ou deux de nos quatre places sur les cartes de nuit. Deux entraînements courts y ont été ajoutés le
+31 décembre, tous deux à partir de notre meilleure famille :
+\begin{itemize}
+  \item \emph{EVA-02 Base en 336~px}, en repartant du modèle à 280~px : la suite logique du passage 224 $\to$ 280~px ;
+  \item \emph{un second EVA-02 Base à 280~px}, même recette mais autre graine (autres images copiées, autre ordre) : un
+  « frère » du meilleur modèle, que l'ensemble peut moyenner avec lui.
+\end{itemize}
+Un test de mémoire de quelques minutes sur une RTX 5080 (16~Go) a fixé les réglages : en 336~px, un batch de 32 réserve
+12{,}8~Go (trop pour les 11~Go des 2080~Ti, donc 5080 uniquement) ; en 280~px, 9{,}0~Go, ce qui laisse aussi passer les
+2080~Ti. Les epochs sont réduites à 500\,000 images pour perdre moins de temps à l'arrêt de fin de nuit. Le gain attendu
+reste modeste (quelques dixièmes de point dans l'ensemble, les deux modèles ressemblant à ceux déjà présents), mais il
+utilise des cartes qui seraient sinon restées inutilisées. Une règle protège le calendrier : tout modèle dont la
+prédiction du test n'est pas prête le 6 janvier au soir est laissé de côté.
+
+Ce test a aussi montré que les RTX 5080 sont environ 3{,}5 fois plus rapides que les 2080~Ti pour ces modèles
+(Swin-B : 394 contre 110 images/s), ce qui rend la prédiction du test d'EVA-02 Large possible en un seul job de nuit.
 
 \paragraph{Le passage à 280 px a payé.} EVA-02 Base, repris de son meilleur checkpoint à 224 px et entraîné 10 epochs de
 plus en 280 px (positions de l'image interpolées, taux d'apprentissage faible), passe de 0{,}905 à \textbf{0{,}919} en
@@ -673,8 +692,10 @@ EVA-02 Base prolongé (20 $\to$ 40 epochs), 3 carrés & ImageNet-22k (MIM) & 0{,
 \textbf{EVA-02 Base à 280 px (40 $\to$ 50 epochs), 3 carrés} & ImageNet-22k (MIM) & \textbf{0{,}919} & \textbf{0{,}925} & -- \\
 ConvNeXt-Base, 25 epochs, 3 carrés & ImageNet-22k & 0{,}876 & 0{,}887 & 0{,}868 \\
 EfficientNetV2-M, 15 epochs (nuits), 3 carrés & ImageNet-21k & 0{,}839 & 0{,}857 & -- \\
-Swin-B, 15 epochs (nuits) & ImageNet-22k & \multicolumn{3}{c}{en cours : 0{,}857 à l'epoch 13/15} \\
-EVA-02 Large, 9 epochs (+8) & ImageNet-22k (MIM) & \multicolumn{3}{c}{en cours : 0{,}834 à l'epoch 3/9 (EVA-02 Base : 0{,}766)} \\
+Swin-B, 15 epochs (nuits) & ImageNet-22k & \multicolumn{3}{c}{0{,}857 à l'epoch 13/15, fin dans la nuit du 31/12} \\
+EVA-02 Large, 9 epochs (+8) & ImageNet-22k (MIM) & \multicolumn{3}{c}{en cours : 0{,}872 à l'epoch 5/9 (EVA-02 Base : 0{,}785 à l'epoch 4)} \\
+EVA-02 Base 336~px (depuis 280~px), cartes de nuit & ImageNet-22k (MIM) & \multicolumn{3}{c}{en file d'attente (31/12)} \\
+2\textsuperscript{e} EVA-02 Base 280~px (autre graine), cartes de nuit & ImageNet-22k (MIM) & \multicolumn{3}{c}{en file d'attente (31/12)} \\
 \bottomrule
 \end{tabular}
 \end{adjustbox}

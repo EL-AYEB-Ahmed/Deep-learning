@@ -1,0 +1,53 @@
+# Expérience 9c — 3e série d'EVA-02 Large (« warm restart » depuis la prolongation eva02_large_ft) : +8 epochs à 224 px.
+# Soumise à l'avance (31/12) avec --dependency=afterok:<job d'eva02_large_ft> pour garder sa place dans la file
+# (premier arrivé, premier servi) : elle prend la 3090 dès la fin de la prolongation (~3 janvier 2 h).
+# Le job lit sa config figée (configs/eva02_large_ft2-*-config.yml) au démarrage : on peut encore la modifier
+# (option B : 280 px pendant ~4 epochs, batch à revoir) ou l'annuler si la courbe plafonne / si le temps manque.
+# Fin prévue ~4 janvier vers 14 h, puis prédiction du test (5–10 h) avant l'ensemble final du 7–8 janvier.
+# Différences avec eva02_large_ft.yaml : init_from, LR un peu plus faibles (1,5e-5 / 2e-4), seed 47, run_name.
+
+seed: 47
+nepochs: 8
+init_from: /usr/users/sdim/sdim_14/projet_dl/runs/eva02_large_ft/best_model.pt
+max_hours: 46.5
+amp: bf16
+
+data:
+  root: /scratch/datasets/2026-iNaturalist
+  train_index: /usr/users/sdim/sdim_14/projet_dl/data/train_index.csv
+  val_split: /usr/users/sdim/sdim_14/projet_dl/splits/val_split.csv
+  classes: /usr/users/sdim/sdim_14/projet_dl/splits/classes.csv
+  img_size: 224
+  mean: [0.48145466, 0.4578275, 0.40821073]   # normalisation CLIP (pretrained_cfg d'EVA-02)
+  std: [0.26862954, 0.26130258, 0.27577711]
+  batch_size: 32        # x grad_accum_steps 2 = 64 images par mise à jour des poids
+  num_workers: 8
+  samples_per_epoch: 1000000
+  stage_fraction: 0.5   # copie de 50 % de chaque classe + toute la val sur le SSD (~35 min)
+
+model:
+  class: TimmModel
+  name: eva02_large_patch14_448.mim_in22k_ft_in22k_in1k   # tag complet obligatoire
+  pretrained: false     # les poids viennent de init_from
+  drop_path_rate: 0.2
+  kwargs:
+    img_size: 224
+
+loss:
+  name: CrossEntropyLoss
+  label_smoothing: 0.1
+
+optim:
+  algo: AdamW
+  lr_backbone: 1.5e-5   # un peu sous la prolongation (2e-5)
+  lr_head: 2.0e-4
+  weight_decay: 0.05
+  layer_decay: 0.85
+  grad_accum_steps: 2
+  warmup_epochs: 0.5
+  min_lr_ratio: 0.01
+
+logging:
+  logdir: /usr/users/sdim/sdim_14/projet_dl/runs
+  run_name: eva02_large_ft2
+  log_every: 200

@@ -1,0 +1,17 @@
+# Ensemble EVA-02 280 px + EVA-02 prolongé (40 epochs) + ConvNeXt-S 22k + ConvNeXt-B 22k, prédictions en 3 carrés.
+# Poids réglés sur la validation pondérée (2026-12-31) :
+#   ENSEMBLE_LOGITS=3crops python -m projet_dl.ensemble runs/eva02_base_ft280 runs/eva02_base_ft40 \
+#       runs/convnext_s_in22k runs/convnext_b_in22k runs/effnetv2_m_in21k
+#   EVA-02 280 px seul 0.9253 | ensemble 0.7 / 0.1 / 0.1 / 0.1 : 0.9292 (ensemble précédent 0.9202 -> public LB 0.9082)
+#   EfficientNetV2-M : poids 0 (n'apporte rien), retiré.
+# Lancer : sbatch slurm/combine.sbatch configs/ensemble_ft280_3crops.yaml
+modeles:
+  - topk: /usr/users/sdim/sdim_14/projet_dl/runs/eva02_base_ft280/submission_3crops.topk.npz
+    poids: 0.7
+  - topk: /usr/users/sdim/sdim_14/projet_dl/runs/eva02_base_ft40/submission_3crops.topk.npz
+    poids: 0.1
+  - topk: /usr/users/sdim/sdim_14/projet_dl/runs/convnext_s_in22k/submission_3crops.topk.npz
+    poids: 0.1
+  - topk: /usr/users/sdim/sdim_14/projet_dl/runs/convnext_b_in22k/submission_3crops.topk.npz
+    poids: 0.1
+output: /usr/users/sdim/sdim_14/projet_dl/runs/ensemble/submission_ft280_3crops.csv

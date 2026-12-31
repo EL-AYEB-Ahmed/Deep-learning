@@ -573,6 +573,22 @@ contre 0{,}664 pour EVA-02 Base au même stade : 7 points d'avance, avec la mêm
 confirme dès le début. Sa prolongation (+8 epochs) attend dans la file depuis le 29 décembre : la file étant servie dans
 l'ordre d'arrivée, elle passera avant tous les jobs soumis depuis et devrait reprendre la même carte dès la fin du premier
 job. Seule perte entre les deux : environ une heure, pour recopier les images sur le disque local du nœud.
+L'avance se maintient : 0{,}806 puis 0{,}834 après deux et trois epochs, contre 0{,}738 et 0{,}766 pour EVA-02 Base.
+
+\paragraph{Réserver la suite à l'avance.} Pour la même raison, une troisième série (+8 epochs à partir de la
+prolongation, taux d'apprentissage un peu plus faible) a été soumise dès le 31 décembre, avec l'ordre de ne démarrer
+qu'après la prolongation. Un job en attente ne bloque aucune carte ; il lit sa configuration au démarrage, ce qui laisse
+le temps de choisir entre poursuivre en 224~px ou passer en 280~px (ce qui a rapporté 1{,}4 point à EVA-02 Base), de la
+raccourcir ou de l'annuler selon la courbe et le calendrier.
+
+\paragraph{Une maintenance imprévue.} Le 31 décembre au matin, les administrateurs ont lancé la mise à jour du pilote
+NVIDIA sur toutes les RTX 3090 (sh00--sh09) : plus aucun nouveau job n'y démarre tant qu'une carte n'a pas été mise à
+jour et remise en service, mais les jobs en cours continuent. EVA-02 Large n'est donc pas touché et finira ses 9 epochs
+comme prévu ; Swin-B, les prédictions du test et le travail des coéquipiers tournent sur les cartes de nuit et ne sont pas
+concernés non plus. Le risque porte uniquement sur la suite : la prolongation, première de la file, attendra la première
+3090 remise en service. Si l'attente dure (période des fêtes), nous garderons la version à 9 epochs pour l'ensemble et
+raccourcirons ou annulerons la troisième série ; continuer sur les cartes de nuit (16~Go) est une solution de secours,
+plus lente et dont la mémoire reste à vérifier.
 
 \paragraph{Le passage à 280 px a payé.} EVA-02 Base, repris de son meilleur checkpoint à 224 px et entraîné 10 epochs de
 plus en 280 px (positions de l'image interpolées, taux d'apprentissage faible), passe de 0{,}905 à \textbf{0{,}919} en
@@ -657,8 +673,8 @@ EVA-02 Base prolongé (20 $\to$ 40 epochs), 3 carrés & ImageNet-22k (MIM) & 0{,
 \textbf{EVA-02 Base à 280 px (40 $\to$ 50 epochs), 3 carrés} & ImageNet-22k (MIM) & \textbf{0{,}919} & \textbf{0{,}925} & -- \\
 ConvNeXt-Base, 25 epochs, 3 carrés & ImageNet-22k & 0{,}876 & 0{,}887 & 0{,}868 \\
 EfficientNetV2-M, 15 epochs (nuits), 3 carrés & ImageNet-21k & 0{,}839 & 0{,}857 & -- \\
-Swin-B, 15 epochs (nuits) & ImageNet-22k & \multicolumn{3}{c}{en cours : 0{,}832 à l'epoch 10/15} \\
-EVA-02 Large, 9 epochs (+8) & ImageNet-22k (MIM) & \multicolumn{3}{c}{en cours : 0{,}732 à l'epoch 1/9 (EVA-02 Base : 0{,}664)} \\
+Swin-B, 15 epochs (nuits) & ImageNet-22k & \multicolumn{3}{c}{en cours : 0{,}857 à l'epoch 13/15} \\
+EVA-02 Large, 9 epochs (+8) & ImageNet-22k (MIM) & \multicolumn{3}{c}{en cours : 0{,}834 à l'epoch 3/9 (EVA-02 Base : 0{,}766)} \\
 \bottomrule
 \end{tabular}
 \end{adjustbox}

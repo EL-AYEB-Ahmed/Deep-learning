@@ -152,6 +152,17 @@ def test(config, image_dir=None, checkpoint=None):
     logging.info(f"= Listage de {image_dir}")
     names = list_test_images(image_dir)
     logging.info(f"  {len(names)} fichiers ({time.time() - t0:.0f} s)")
+    # Découpage en parts (PREDICT_PART=k/n, k de 1 à n) : pour tenir dans les jobs de 2 h de gpu_tp.
+    # Chaque part prend une tranche contiguë de la liste (même liste à chaque job : dossier inchangé) et écrit
+    # <output>.part<k>of<n>.npz ; merge_parts.py rassemble les n parts et vérifie que le test est complet.
+    part = os.environ.get("PREDICT_PART")
+    if part:
+        k, n_parts = (int(v) for v in part.split("/"))
+        if not 1 <= k <= n_parts:
+            raise ValueError(f"PREDICT_PART={part} : k doit être entre 1 et n")
+        n_total = len(names)
+        names = names[n_total * (k - 1) // n_parts: n_total * k // n_parts]
+        logging.info(f"  Part {k}/{n_parts} : {len(names)} images sur {n_total}")
 
     if eval_mode == "centre":
         _, eval_tf = data.build_transforms(img_size, *data.norm_stats(config["data"]))
@@ -208,6 +219,19 @@ def test(config, image_dir=None, checkpoint=None):
         preds[bad] = int(train_counts.argmax())
 
     ids = [os.path.splitext(n)[0] for n in names]
+    if part:
+        # Une part seule n'est pas une soumission : on garde tout (prédictions et top-K), merge_parts.py fera le reste
+        bad_mask = np.zeros(len(names), dtype=bool)
+        bad_mask[bad] = True
+        part_path = pathlib.Path(f"{output.with_suffix('')}.part{k}of{n_parts}.npz")
+        arrays = dict(ids=np.array(ids), preds=preds, bad=bad_mask)
+        if save_topk:
+            arrays.update(idx=topk_idx, logp=topk_logp)
+        np.savez(str(part_path) + ".tmp.npz", **arrays)
+        os.replace(str(part_path) + ".tmp.npz", part_path)
+        logging.info(f"= Part {k}/{n_parts} écrite : {part_path} ({len(ids)} images) en "
+                     f"{(time.time() - t0) / 60:.0f} min")
+        return
     errors = check_submission(ids, preds, num_classes, expected_count)
     if errors:
         raise RuntimeError("Soumission NON écrite : " + " ; ".join(errors))

@@ -55,3 +55,16 @@ logging:
   logdir: /usr/users/sdim/sdim_14/projet_dl/runs
   run_name: eva02_large
   log_every: 200
+
+# Prédiction du test en 3 carrés de 224 px (sans miroir), images lues sur le NAS, sur une 5080 de nuit
+# (~4 h estimées ; pas de 2080 Ti : ~3,5x plus lente et sans bf16, ne tiendrait pas dans 10 h).
+# Lancer : sbatch --exclude=tx[00-16] --dependency=afterok:<job du Large> slurm/predict_night.sbatch configs/eva02_large.yaml
+test:
+  image_dir: /mounts/datasets/datasets/2026-iNaturalist/test
+  batch_size: 128
+  num_workers: 8
+  eval_mode: 3crops
+  tta_flip: false
+  logit_adjust_tau: 0.0
+  save_topk: 20
+  output: /usr/users/sdim/sdim_14/projet_dl/runs/eva02_large/submission_3crops.csv

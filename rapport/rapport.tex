@@ -660,7 +660,7 @@ sur la validation pondérée, soit le niveau d'EVA-02 Base prolongé, avec 9 epo
 presque la moitié du poids : EVA-02 280~px 0{,}5, Large 0{,}4, ConvNeXt-S 0{,}1, pour une validation pondérée de
 \textbf{0{,}9326}, contre 0{,}9292 pour l'ensemble précédent. EVA-02 prolongé et ConvNeXt-B tombent à un poids nul : à côté
 du Large, ils n'apportent plus d'information nouvelle. Avec l'écart habituel d'environ 1,1 point entre la validation
-pondérée et le public LB, on attend environ 0{,}921.
+pondérée et le public LB, on attendait environ 0{,}921 : la soumission a obtenu \textbf{0{,}9229}, notre meilleur score (écart de 1,0 point, toujours stable).
 
 \paragraph{Prédire le test malgré la maintenance : découper en cinq parts.} Le 1\textsuperscript{er} janvier après-midi,
 la partition de nuit était encore fermée. Des 5080 restaient pourtant accessibles par la partition \texttt{gpu\_tp}, mais
@@ -790,7 +790,7 @@ ViT-B/16 CLIP, 5 epochs (arrêté) & LAION-2B & 0{,}738 & -- & -- \\
 \quad en 3 carrés au test & & -- & 0{,}912 & 0{,}897 \\
 \textbf{Ensemble EVA-02 prolongé 0{,}6 + EVA-02 0{,}1 + ConvNeXt-S 0{,}3} & & -- & \textbf{0{,}920} & \textbf{0{,}908} \\
 \textbf{Ensemble EVA-02 280 px 0{,}7 + EVA-02 prolongé + ConvNeXt-S + ConvNeXt-B (0{,}1 chacun)} & & -- & \textbf{0{,}929} & \textbf{0{,}918} \\
-\textbf{Ensemble EVA-02 280 px 0{,}5 + EVA-02 Large 0{,}4 + ConvNeXt-S 0{,}1} & & -- & \textbf{0{,}933} & soumission du 1/1 \\
+\textbf{Ensemble EVA-02 280 px 0{,}5 + EVA-02 Large 0{,}4 + ConvNeXt-S 0{,}1} & & -- & \textbf{0{,}933} & \textbf{0{,}923} \\
 \midrule
 EVA-02 Base prolongé (20 $\to$ 40 epochs), 3 carrés & ImageNet-22k (MIM) & 0{,}910 & 0{,}914 & -- \\
 \textbf{EVA-02 Base à 280 px (40 $\to$ 50 epochs), 3 carrés} & ImageNet-22k (MIM) & \textbf{0{,}919} & \textbf{0{,}925} & -- \\
@@ -818,7 +818,7 @@ Le challenge se termine le 9 janvier. Les prochaines étapes :
   \item Swin-B fini le 31 décembre et évalué le 1\textsuperscript{er} janvier (0{,}879 en validation pondérée) : poids nul dans l'ensemble, donc pas de prédiction du test. Il a été entraîné sur les cartes de nuit pour apporter une famille de modèles
   différente. EfficientNetV2-M, fini, a reçu un poids nul : un modèle trop faible n'aide pas, même d'une autre famille ;
   \item fait le 1\textsuperscript{er} janvier : EVA-02 Large terminé (0{,}915 en validation pondérée), test prédit en cinq
-  parts sur les 5080 de \texttt{gpu\_tp}, nouvel ensemble (validation pondérée 0{,}933) soumis le soir ;
+  parts sur les 5080 de \texttt{gpu\_tp}, nouvel ensemble (validation pondérée 0{,}933) : \textbf{0{,}923} au public LB ;
   \item prolongation du Large (10 epochs) sur les 5080 de nuit, du 2 au 3 janvier, puis évaluation, prédiction et nouvel
   ensemble ; EVA-02 Base 336~px et second 280~px ajoutés s'ils apportent quelque chose ;
   \item modèles des coéquipiers (CAFormer d'Ulysse, ViT-B d'Urielle) ajoutés s'ils apportent quelque chose ; tout modèle
@@ -837,7 +837,7 @@ Le challenge se termine le 9 janvier. Les prochaines étapes :
   (meilleur modèle seul à ce jour : \texttt{configs/eva02\_base.yaml} puis \texttt{configs/eva02\_base\_ft40.yaml}).
   \item Soumission d'un modèle : \texttt{sbatch slurm/predict.sbatch configs/<config\_de\_soumission>.yaml}.
   \item Validation pondérée et poids d'un ensemble : \texttt{python -m projet\_dl.ensemble runs/<run1> runs/<run2>}.
-  \item Soumission d'ensemble : \texttt{python -m projet\_dl.combine configs/ensemble\_ft280\_3crops.yaml} (meilleure soumission à ce jour, 0{,}918).
+  \item Soumission d'ensemble : \texttt{python -m projet\_dl.combine configs/ensemble\_ft280\_3crops.yaml} (0{,}918) ; meilleure soumission à ce jour : \texttt{configs/ensemble\_large\_3crops.yaml} (0{,}923).
   \item Variantes de présentation de l'image : \texttt{python -m projet\_dl.eval\_modes configs/eva02\_base.yaml} ;
   prédiction en trois carrés : \texttt{test.eval\_mode: 3crops} dans la config de soumission.
   \item Prédiction découpée (jobs de 2\,h) : \texttt{sbatch --export=ALL,PREDICT\_PART=k/5 slurm/predict\_tp.sbatch

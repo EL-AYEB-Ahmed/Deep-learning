@@ -32,6 +32,7 @@ Validation : 25 images par espèce (54 625 images, `splits/val_split.csv`, seed 
 | 12b | EfficientNetV2-M 21k, 15 epochs (nuits), 3 carrés | `configs/effnetv2_m_in21k.yaml` | 15 | 0.8387 | 0.8566 | poids 0 dans l'ensemble |
 | 13 | **Ensemble EVA-02 280 px 0.7 + EVA-02 prolongé 0.1 + ConvNeXt-S 0.1 + ConvNeXt-B 0.1, 3 carrés** | `configs/ensemble_ft280_3crops.yaml` | — | — | **0.9292** | **0.9183** |
 | 14 | ViT-B/16 ImageNet-21k d'Urielle (son code et son découpage), évalué avec notre code, 3 carrés. Mesuré sur les 9 318 images de notre val qu'il n'a pas vues : seul 0.8516 / pondérée 0.8610 (ConvNeXt-B sur les mêmes images : 0.8643) ; ajouté à l'ensemble n° 13 : 0.9118 -> 0.9123 au mieux (poids 0.05), dans le bruit | `runs/vit_b_in21k_urielle/vit_b_in21k_urielle.yaml` | 3 (Urielle) | — | (0.9115, gonflée : a vu ~90 % de notre val) | pas soumis |
+| 15 | **Ensemble EVA-02 280 px 0.5 + EVA-02 Large (9 epochs) 0.4 + ConvNeXt-S 0.1, 3 carrés** (Large seul : 0.9088 / pondérée 0.9146 ; EVA-02 prolongé, ConvNeXt-B et Swin-B : poids 0 ; test du Large prédit en 5 parts sur gpu_tp) | `configs/ensemble_large_3crops.yaml` | — | — | **0.9326** | **0.9229** |
 
 Comparaison à epoch égale (val macro-F1) :
 

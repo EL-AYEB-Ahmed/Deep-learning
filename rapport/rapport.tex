@@ -629,6 +629,31 @@ libres, et nous avons envisagé d'y faire ces calculs. Nous y avons renoncé, le
 Le processeur ne peut pas non plus servir pour EVA-02 Large, environ quatre fois plus lourd que Swin-B (plusieurs jours
 de calcul) : sa prédiction passera en priorité sur la première carte rendue disponible.
 
+\paragraph{Swin-B évalué : un poids nul.} Les 2080~Ti sont revenues le 1\textsuperscript{er} janvier au matin, ce qui a
+permis l'évaluation de Swin-B en 3 carrés : 0{,}871 sur la validation équilibrée, 0{,}879 sur la validation pondérée. La
+recherche des poids de l'ensemble lui donne un poids \textbf{nul} : le meilleur ensemble reste le même (0{,}7 / 0{,}1 / 0{,}1
+/ 0{,}1, validation pondérée 0{,}929). Swin-B est le plus faible des cinq modèles, et ses erreurs recoupent celles des deux
+ConvNeXt, entraînés eux aussi sur ImageNet-22k. Comme pour EfficientNetV2-M, un modèle d'une autre famille n'aide que s'il
+est assez fort. Ce résultat confirme qu'il était raisonnable de ne pas lancer de calcul sur processeur pour lui.
+
+\paragraph{EVA-02 Large : 0{,}901 à l'epoch 8/9, mais pas encore devant le Base.} La courbe continue de monter (0{,}872,
+0{,}886, 0{,}895, 0{,}901), tout en ralentissant, puisque le taux d'apprentissage arrive en fin de décroissance. À
+conditions égales (une seule vue, validation équilibrée), le Large reste encore un peu en dessous d'EVA-02 Base à 280~px
+(0{,}919), qui a reçu beaucoup plus d'epochs. Son intérêt vient de deux choses : c'est un modèle différent, qui se trompe
+sur d'autres images, ce qui profite à l'ensemble ; et il a encore de la marge avec sa prolongation.
+
+\paragraph{Une prolongation à 10 epochs au lieu de 8.} Une epoch du Large prend 4\,h\,25 sur une 3090, validation comprise.
+Avec 8 epochs, la prolongation n'aurait occupé que 35\,h\,30 de son job de 47\,h : onze heures de carte réservées pour
+rien. Nous sommes passés à 10 epochs (44\,h\,20, soit environ 2\,h de marge sous le garde-fou de 46\,h\,30) ; 11 epochs
+(48\,h\,45) ne tiendraient pas. Le job qui tourne ne pouvait pas être allongé directement. Sa limite de 47\,h est fixée à la
+soumission, et son taux d'apprentissage est déjà presque nul (de l'ordre de $6\cdot10^{-7}$ pour le backbone) : de nouvelles
+epochs ne changeraient presque plus le modèle. La prolongation repart au contraire des meilleurs poids avec un taux
+d'apprentissage remonté (2e-5 / 3e-4), qui redescend ensuite sur 10 epochs, comme pour la prolongation d'EVA-02 Base (0{,}910
+$\to$ 0{,}914). Le Large aura ainsi 19 epochs au total. Le nombre d'epochs ne peut être réduit qu'avant le démarrage, car la
+décroissance du taux d'apprentissage est calculée sur toute la durée prévue. Si la maintenance traîne, nous repasserons donc
+à 8 epochs si le job n'a pas démarré le 2 janvier au soir, et à 4--5 epochs s'il n'a pas démarré le 3 janvier au matin. La
+troisième série du Large, qui devait suivre la prolongation, ne tiendra plus dans le calendrier.
+
 \paragraph{Occuper les cartes de nuit en parallèle.} Pendant que le Large occupe la seule 3090 disponible, nous
 n'utilisions qu'une ou deux de nos quatre places sur les cartes de nuit. Deux entraînements courts y ont été ajoutés le
 31 décembre, tous deux à partir de notre meilleure famille :
@@ -730,8 +755,8 @@ EVA-02 Base prolongé (20 $\to$ 40 epochs), 3 carrés & ImageNet-22k (MIM) & 0{,
 \textbf{EVA-02 Base à 280 px (40 $\to$ 50 epochs), 3 carrés} & ImageNet-22k (MIM) & \textbf{0{,}919} & \textbf{0{,}925} & -- \\
 ConvNeXt-Base, 25 epochs, 3 carrés & ImageNet-22k & 0{,}876 & 0{,}887 & 0{,}868 \\
 EfficientNetV2-M, 15 epochs (nuits), 3 carrés & ImageNet-21k & 0{,}839 & 0{,}857 & -- \\
-Swin-B, 15 epochs (nuits) & ImageNet-22k & \multicolumn{3}{c}{0{,}863 (1 carré), fini le 31/12 ; prédictions en attente des cartes} \\
-EVA-02 Large, 9 epochs (+8) & ImageNet-22k (MIM) & \multicolumn{3}{c}{en cours : 0{,}886 à l'epoch 6/9 (EVA-02 Base : 0{,}785 à l'epoch 4)} \\
+Swin-B, 15 epochs (nuits), 3 carrés & ImageNet-22k & 0{,}871 & 0{,}879 & -- (poids nul dans l'ensemble) \\
+EVA-02 Large, 9 epochs (+10) & ImageNet-22k (MIM) & \multicolumn{3}{c}{en cours : 0{,}901 à l'epoch 8/9 (1 carré)} \\
 EVA-02 Base 336~px (depuis 280~px), cartes de nuit & ImageNet-22k (MIM) & \multicolumn{3}{c}{en attente (cartes de nuit en maintenance, 1/1)} \\
 2\textsuperscript{e} EVA-02 Base 280~px (autre graine), cartes de nuit & ImageNet-22k (MIM) & \multicolumn{3}{c}{en attente (cartes de nuit en maintenance, 1/1)} \\
 \bottomrule
@@ -748,10 +773,10 @@ Le challenge se termine le 9 janvier. Les prochaines étapes :
   \item ajouter le ViT-B ImageNet-21k entraîné par Urielle avec son propre code : il ne coûte qu'une prédiction. Son découpage
   n'étant pas le nôtre, il a vu à l'entraînement environ 90\,\% de notre validation ; son poids dans l'ensemble sera donc
   réglé uniquement sur les quelque 5\,500 images de notre validation qu'il n'a jamais vues ;
-  \item Swin-B fini le 31 décembre (0{,}863) ; ses prédictions partiront au retour des cartes. Il a été entraîné sur les cartes de nuit pour apporter une famille de modèles
+  \item Swin-B fini le 31 décembre et évalué le 1\textsuperscript{er} janvier (0{,}879 en validation pondérée) : poids nul dans l'ensemble, donc pas de prédiction du test. Il a été entraîné sur les cartes de nuit pour apporter une famille de modèles
   différente. EfficientNetV2-M, fini, a reçu un poids nul : un modèle trop faible n'aide pas, même d'une autre famille ;
   \item fin d'EVA-02 Large (1\textsuperscript{er} janvier après-midi), prédiction du test sur une carte de nuit (pas sur
-  la 3090, qui enchaîne directement sur la prolongation), nouvel ensemble ; fin de la prolongation vers le 3 janvier ;
+  la 3090, qui enchaîne directement sur la prolongation), nouvel ensemble ; prolongation de 10 epochs (44\,h) dès le retour d'une 3090 ;
   \item ensemble final vers le 7--8 janvier, avec tous les modèles utiles (poids réglés sur la validation pondérée, un
   modèle inutile recevant un poids nul) ;
   \item choisir les soumissions finales sur la validation pondérée plutôt que sur le seul score public, pour limiter le

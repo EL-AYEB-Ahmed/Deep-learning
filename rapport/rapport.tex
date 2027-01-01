@@ -654,6 +654,46 @@ décroissance du taux d'apprentissage est calculée sur toute la durée prévue.
 à 8 epochs si le job n'a pas démarré le 2 janvier au soir, et à 4--5 epochs s'il n'a pas démarré le 3 janvier au matin. La
 troisième série du Large, qui devait suivre la prolongation, ne tiendra plus dans le calendrier.
 
+\paragraph{EVA-02 Large terminé : +0{,}34 point pour l'ensemble.} Le Large a fini ses 9 epochs le 1\textsuperscript{er}
+janvier à 13\,h\,39, avec 0{,}903 sur une seule vue. En 3 carrés, il atteint 0{,}909 sur la validation équilibrée et 0{,}915
+sur la validation pondérée, soit le niveau d'EVA-02 Base prolongé, avec 9 epochs au lieu de 40. Dans l'ensemble, il prend
+presque la moitié du poids : EVA-02 280~px 0{,}5, Large 0{,}4, ConvNeXt-S 0{,}1, pour une validation pondérée de
+\textbf{0{,}9326}, contre 0{,}9292 pour l'ensemble précédent. EVA-02 prolongé et ConvNeXt-B tombent à un poids nul : à côté
+du Large, ils n'apportent plus d'information nouvelle. Avec l'écart habituel d'environ 1,1 point entre la validation
+pondérée et le public LB, on attend environ 0{,}921.
+
+\paragraph{Prédire le test malgré la maintenance : découper en cinq parts.} Le 1\textsuperscript{er} janvier après-midi,
+la partition de nuit était encore fermée. Des 5080 restaient pourtant accessibles par la partition \texttt{gpu\_tp}, mais
+avec des jobs de 2\,h au plus et un seul à la fois par utilisateur, alors que la prédiction du test du Large demande environ
+4\,h\,30. Nous avons donc ajouté à \texttt{predict.py} une option de découpage (\texttt{PREDICT\_PART=k/n}) : chaque job
+traite une tranche contiguë de la liste des images et écrit ses résultats à part. Un petit script,
+\texttt{merge\_parts.py}, rassemble ensuite les tranches et refuse d'écrire la soumission si une image manque ou
+apparaît deux fois (testé sur de fausses parts, dont une manquante). Cinq jobs enchaînés de 52 minutes chacun, à environ 90
+images par seconde, ont fait le travail dans la soirée. La partition de nuit a rouvert vers 18\,h entre-temps : le job de
+nuit prévu pour la même prédiction a été annulé, pour ne pas faire le calcul deux fois.
+
+\paragraph{La prolongation du Large passe sur les 5080.} Le 1\textsuperscript{er} janvier au soir, aucune 3090 n'était
+revenue, et trois d'entre elles ne répondaient plus depuis le matin, sans doute dans l'attente d'une intervention après
+le jour férié. Attendre risquait de repousser la prolongation au 4 janvier. Nous l'avons donc lancée sur les 5080 de nuit,
+que le week-end laisse ouvertes jour et nuit. Nous estimons leur vitesse à environ 90--100 images par seconde pour le Large,
+contre 64 sur une 3090 ; il reste à la confirmer au démarrage. Un job de 10\,h y fait environ 3 epochs, après une heure de
+copie de 20\,\% du train depuis le NAS ; les 10 epochs demandent donc quatre jobs enchaînés, qui reprennent chacun depuis
+\texttt{last.pt}. Avec 16\,Go de mémoire au lieu de 24, le batch passe à 16 avec 4 accumulations : toujours 64 images par
+mise à jour des poids, donc la même recette. Trois précautions ont accompagné ce changement :
+\begin{itemize}
+  \item le job prévu sur 3090 a été mis en pause sans perdre sa place dans la file : écrivant dans le même dossier, les deux
+  versions ne doivent jamais tourner en même temps ;
+  \item la troisième série du Large a été annulée ;
+  \item les nuits suivantes d'EVA-02 Base 336~px et du second 280~px ont été mises en pause, pour que le Large, qui pèse
+  0{,}4 dans l'ensemble, passe en premier sur les 5080.
+\end{itemize}
+Fin attendue : le 3 janvier, puis l'évaluation, la prédiction et le nouvel ensemble. Nous renonçons aux 3080 (10\,Go) :
+mémoire trop juste et environ 45 images par seconde, soit 62\,h pour 10 epochs.
+
+\paragraph{Premiers résultats des modèles de nuit.} EVA-02 Base 336~px atteint 0{,}917 dès sa première epoch (une vue),
+presque le niveau du 280~px dont il repart (0{,}919) ; il devrait le dépasser. Le second EVA-02 Base 280~px, entraîné
+avec une autre graine aléatoire, est à 0{,}902 après 2 epochs.
+
 \paragraph{Occuper les cartes de nuit en parallèle.} Pendant que le Large occupe la seule 3090 disponible, nous
 n'utilisions qu'une ou deux de nos quatre places sur les cartes de nuit. Deux entraînements courts y ont été ajoutés le
 31 décembre, tous deux à partir de notre meilleure famille :
@@ -750,15 +790,17 @@ ViT-B/16 CLIP, 5 epochs (arrêté) & LAION-2B & 0{,}738 & -- & -- \\
 \quad en 3 carrés au test & & -- & 0{,}912 & 0{,}897 \\
 \textbf{Ensemble EVA-02 prolongé 0{,}6 + EVA-02 0{,}1 + ConvNeXt-S 0{,}3} & & -- & \textbf{0{,}920} & \textbf{0{,}908} \\
 \textbf{Ensemble EVA-02 280 px 0{,}7 + EVA-02 prolongé + ConvNeXt-S + ConvNeXt-B (0{,}1 chacun)} & & -- & \textbf{0{,}929} & \textbf{0{,}918} \\
+\textbf{Ensemble EVA-02 280 px 0{,}5 + EVA-02 Large 0{,}4 + ConvNeXt-S 0{,}1} & & -- & \textbf{0{,}933} & soumission du 1/1 \\
 \midrule
 EVA-02 Base prolongé (20 $\to$ 40 epochs), 3 carrés & ImageNet-22k (MIM) & 0{,}910 & 0{,}914 & -- \\
 \textbf{EVA-02 Base à 280 px (40 $\to$ 50 epochs), 3 carrés} & ImageNet-22k (MIM) & \textbf{0{,}919} & \textbf{0{,}925} & -- \\
 ConvNeXt-Base, 25 epochs, 3 carrés & ImageNet-22k & 0{,}876 & 0{,}887 & 0{,}868 \\
 EfficientNetV2-M, 15 epochs (nuits), 3 carrés & ImageNet-21k & 0{,}839 & 0{,}857 & -- \\
 Swin-B, 15 epochs (nuits), 3 carrés & ImageNet-22k & 0{,}871 & 0{,}879 & -- (poids nul dans l'ensemble) \\
-EVA-02 Large, 9 epochs (+10) & ImageNet-22k (MIM) & \multicolumn{3}{c}{en cours : 0{,}901 à l'epoch 8/9 (1 carré)} \\
-EVA-02 Base 336~px (depuis 280~px), cartes de nuit & ImageNet-22k (MIM) & \multicolumn{3}{c}{en attente (cartes de nuit en maintenance, 1/1)} \\
-2\textsuperscript{e} EVA-02 Base 280~px (autre graine), cartes de nuit & ImageNet-22k (MIM) & \multicolumn{3}{c}{en attente (cartes de nuit en maintenance, 1/1)} \\
+\textbf{EVA-02 Large, 9 epochs, 3 carrés} & ImageNet-22k (MIM) & \textbf{0{,}909} & \textbf{0{,}915} & -- \\
+\quad prolongation (+10 epochs, 5080 de nuit) & & \multicolumn{3}{c}{en cours (départ le 2/1), fin prévue le 3/1} \\
+EVA-02 Base 336~px (depuis 280~px), cartes de nuit & ImageNet-22k (MIM) & \multicolumn{3}{c}{en cours : 0{,}917 à l'epoch 1 (1 carré)} \\
+2\textsuperscript{e} EVA-02 Base 280~px (autre graine), cartes de nuit & ImageNet-22k (MIM) & \multicolumn{3}{c}{en cours : 0{,}902 à l'epoch 2 (1 carré)} \\
 \bottomrule
 \end{tabular}
 \end{adjustbox}
@@ -775,8 +817,12 @@ Le challenge se termine le 9 janvier. Les prochaines étapes :
   réglé uniquement sur les quelque 5\,500 images de notre validation qu'il n'a jamais vues ;
   \item Swin-B fini le 31 décembre et évalué le 1\textsuperscript{er} janvier (0{,}879 en validation pondérée) : poids nul dans l'ensemble, donc pas de prédiction du test. Il a été entraîné sur les cartes de nuit pour apporter une famille de modèles
   différente. EfficientNetV2-M, fini, a reçu un poids nul : un modèle trop faible n'aide pas, même d'une autre famille ;
-  \item fin d'EVA-02 Large (1\textsuperscript{er} janvier après-midi), prédiction du test sur une carte de nuit (pas sur
-  la 3090, qui enchaîne directement sur la prolongation), nouvel ensemble ; prolongation de 10 epochs (44\,h) dès le retour d'une 3090 ;
+  \item fait le 1\textsuperscript{er} janvier : EVA-02 Large terminé (0{,}915 en validation pondérée), test prédit en cinq
+  parts sur les 5080 de \texttt{gpu\_tp}, nouvel ensemble (validation pondérée 0{,}933) soumis le soir ;
+  \item prolongation du Large (10 epochs) sur les 5080 de nuit, du 2 au 3 janvier, puis évaluation, prédiction et nouvel
+  ensemble ; EVA-02 Base 336~px et second 280~px ajoutés s'ils apportent quelque chose ;
+  \item modèles des coéquipiers (CAFormer d'Ulysse, ViT-B d'Urielle) ajoutés s'ils apportent quelque chose ; tout modèle
+  non prédit le 6 janvier au soir est abandonné ;
   \item ensemble final vers le 7--8 janvier, avec tous les modèles utiles (poids réglés sur la validation pondérée, un
   modèle inutile recevant un poids nul) ;
   \item choisir les soumissions finales sur la validation pondérée plutôt que sur le seul score public, pour limiter le
@@ -794,6 +840,8 @@ Le challenge se termine le 9 janvier. Les prochaines étapes :
   \item Soumission d'ensemble : \texttt{python -m projet\_dl.combine configs/ensemble\_ft280\_3crops.yaml} (meilleure soumission à ce jour, 0{,}918).
   \item Variantes de présentation de l'image : \texttt{python -m projet\_dl.eval\_modes configs/eva02\_base.yaml} ;
   prédiction en trois carrés : \texttt{test.eval\_mode: 3crops} dans la config de soumission.
+  \item Prédiction découpée (jobs de 2\,h) : \texttt{sbatch --export=ALL,PREDICT\_PART=k/5 slurm/predict\_tp.sbatch
+  <config>} pour $k = 1\dots5$, puis \texttt{python -m projet\_dl.merge\_parts <config> 5}.
 \end{itemize}
 Les métriques de chaque epoch, les F1 par espèce, les analyses d'erreurs et les configs exactes sont dans le dossier
 \texttt{results/} du dépôt.

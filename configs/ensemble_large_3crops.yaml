@@ -1,0 +1,16 @@
+# Ensemble EVA-02 Base 280 px + EVA-02 Large (9 epochs) + ConvNeXt-S 22k, prédictions en 3 carrés.
+# Poids réglés sur la validation pondérée (2027-01-01) :
+#   ENSEMBLE_LOGITS=3crops python -m projet_dl.ensemble runs/eva02_base_ft280 runs/eva02_large runs/eva02_base_ft40 \
+#       runs/convnext_s_in22k runs/convnext_b_in22k
+#   Large seul 0.9146 | ensemble 0.5 / 0.4 / 0.1 : 0.9326 (ensemble précédent 0.9292 -> public LB 0.9183)
+#   EVA-02 prolongé (ft40) et ConvNeXt-B : poids 0 à côté du Large, retirés. Swin-B : poids 0 (testé le 01/01).
+# Test du Large prédit en 5 parts sur les 5080 de gpu_tp (partition de nuit fermée), rassemblées par merge_parts.py.
+# Lancer : sbatch slurm/combine.sbatch configs/ensemble_large_3crops.yaml
+modeles:
+  - topk: /usr/users/sdim/sdim_14/projet_dl/runs/eva02_base_ft280/submission_3crops.topk.npz
+    poids: 0.5
+  - topk: /usr/users/sdim/sdim_14/projet_dl/runs/eva02_large/submission_3crops.topk.npz
+    poids: 0.4
+  - topk: /usr/users/sdim/sdim_14/projet_dl/runs/convnext_s_in22k/submission_3crops.topk.npz
+    poids: 0.1
+output: /usr/users/sdim/sdim_14/projet_dl/runs/ensemble/submission_large_3crops.csv

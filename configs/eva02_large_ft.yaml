@@ -22,7 +22,8 @@ data:
   batch_size: 32        # x grad_accum_steps 2 = 64 images par mise à jour des poids
   num_workers: 8
   samples_per_epoch: 1000000
-  stage_fraction: 0.5   # copie de 50 % de chaque classe + toute la val sur le SSD (~35 min)
+  stage_fraction: 0.2   # 0.5 -> 0.2 le 01/01 pour les 5080 de nuit : copie depuis le NAS ~1 h au lieu de ~2 h 30
+  night_batch_size: 16  # 5080 (16 Go) : 16 x 4 accumulations = 64 images par mise à jour, comme sur 3090
 
 model:
   class: TimmModel

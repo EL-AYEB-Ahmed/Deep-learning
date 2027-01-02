@@ -692,7 +692,28 @@ mémoire trop juste et environ 45 images par seconde, soit 62\,h pour 10 epochs.
 
 \paragraph{Premiers résultats des modèles de nuit.} EVA-02 Base 336~px atteint 0{,}917 dès sa première epoch (une vue),
 presque le niveau du 280~px dont il repart (0{,}919) ; il devrait le dépasser. Le second EVA-02 Base 280~px, entraîné
-avec une autre graine aléatoire, est à 0{,}902 après 2 epochs.
+avec une autre graine aléatoire, est à 0{,}902 après 2 epochs. À la fin de leur première nuit (2 janvier, 2\,h), le 336~px
+atteint 0{,}919 après 4 epochs, exactement le niveau du 280~px, et le second 280~px monte à 0{,}909 après 8 epochs. Tous
+deux ont encore un taux d'apprentissage élevé : ils devraient progresser pendant leur deuxième nuit, quand il baissera.
+
+\paragraph{Pourquoi le départ sur les 5080 recule.} L'heure de départ annoncée par Slurm n'est qu'une estimation : elle
+suppose que chaque job en cours utilise tout son temps maximal. Pour la prolongation du Large, elle a reculé de 22\,h à
+2\,h environ, pour trois raisons. Les 5080 sont partagées entre quatre partitions (nuit, TP, interactive, TP réservé), où
+d'autres étudiants relancent sans cesse des jobs de 2\,h. La file est servie dans l'ordre d'arrivée, et un job d'un autre
+utilisateur, en attente depuis le 30 décembre, passe avant le nôtre. Enfin, deux des 5080 sont occupées par nos propres
+jobs (336~px et second 280~px) jusqu'à 4\,h. Ce dernier point donne une garantie : leurs nuits suivantes étant en pause, le
+Large prendra au plus tard l'une de ces deux cartes à 4\,h. Ce retard de quelques heures ne coûte rien : la partition de
+nuit reste ouverte tout le week-end, jusqu'au lundi 4 janvier à 7\,h, et un job lancé avant la fermeture va jusqu'au bout
+de ses 10\,h. Les quatre jobs du Large devraient donc se suivre sans interruption et finir le dimanche soir, avec environ
+deux jours de marge avant la date butoir des prédictions (6 janvier au soir).
+
+\paragraph{Les prochaines soumissions.} Deux soumissions sont prévues :
+\begin{itemize}
+  \item \textbf{samedi 2 janvier au soir}, avec EVA-02 Base 336~px ajouté à l'ensemble : sa deuxième nuit est relâchée dès
+  que le Large a démarré, puis viennent son évaluation et sa prédiction ; gain attendu modeste, de 0{,}1 à 0{,}2 point ;
+  \item \textbf{lundi 4 janvier au matin}, avec EVA-02 Large prolongé (19 epochs au total) : c'est le gain principal
+  attendu, de 0{,}3 à 0{,}6 point, et sans doute l'une des deux soumissions finales, vers 0{,}927--0{,}930.
+\end{itemize}
 
 \paragraph{Occuper les cartes de nuit en parallèle.} Pendant que le Large occupe la seule 3090 disponible, nous
 n'utilisions qu'une ou deux de nos quatre places sur les cartes de nuit. Deux entraînements courts y ont été ajoutés le
@@ -799,8 +820,8 @@ EfficientNetV2-M, 15 epochs (nuits), 3 carrés & ImageNet-21k & 0{,}839 & 0{,}85
 Swin-B, 15 epochs (nuits), 3 carrés & ImageNet-22k & 0{,}871 & 0{,}879 & -- (poids nul dans l'ensemble) \\
 \textbf{EVA-02 Large, 9 epochs, 3 carrés} & ImageNet-22k (MIM) & \textbf{0{,}909} & \textbf{0{,}915} & -- \\
 \quad prolongation (+10 epochs, 5080 de nuit) & & \multicolumn{3}{c}{en cours (départ le 2/1), fin prévue le 3/1} \\
-EVA-02 Base 336~px (depuis 280~px), cartes de nuit & ImageNet-22k (MIM) & \multicolumn{3}{c}{en cours : 0{,}917 à l'epoch 1 (1 carré)} \\
-2\textsuperscript{e} EVA-02 Base 280~px (autre graine), cartes de nuit & ImageNet-22k (MIM) & \multicolumn{3}{c}{en cours : 0{,}902 à l'epoch 2 (1 carré)} \\
+EVA-02 Base 336~px (depuis 280~px), cartes de nuit & ImageNet-22k (MIM) & \multicolumn{3}{c}{en cours : 0{,}919 à l'epoch 4 (1 carré)} \\
+2\textsuperscript{e} EVA-02 Base 280~px (autre graine), cartes de nuit & ImageNet-22k (MIM) & \multicolumn{3}{c}{en cours : 0{,}909 à l'epoch 8 (1 carré)} \\
 \bottomrule
 \end{tabular}
 \end{adjustbox}

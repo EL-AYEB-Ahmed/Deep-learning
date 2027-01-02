@@ -707,6 +707,13 @@ nuit reste ouverte tout le week-end, jusqu'au lundi 4 janvier à 7\,h, et un job
 de ses 10\,h. Les quatre jobs du Large devraient donc se suivre sans interruption et finir le dimanche soir, avec environ
 deux jours de marge avant la date butoir des prédictions (6 janvier au soir).
 
+\paragraph{Le Large tourne sur une 5080.} La prolongation a démarré le samedi 2 janvier à 3\,h\,03 sur dani15. La copie
+de 20~\% du train (1\,213\,004 images) et de la validation depuis le NAS a pris 43~min, puis l'entraînement est reparti des
+poids du Large à 9 epochs, avec un optimiseur et un taux d'apprentissage neufs. Avec un batch de 16 et 4 pas
+d'accumulation, la mémoire de 16~Go suffit et la vitesse atteint 107 images/s, sans attente des données. Une epoch de
+un million d'images dure donc environ 2\,h\,35 : trois epochs tiennent dans chaque job de nuit, et les dix epochs
+demandent quatre jobs.
+
 \paragraph{Les prochaines soumissions.} Deux soumissions sont prévues :
 \begin{itemize}
   \item \textbf{samedi 2 janvier au soir}, avec EVA-02 Base 336~px ajouté à l'ensemble : sa deuxième nuit est relâchée dès
